@@ -394,10 +394,12 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import os
           from datetime import datetime, timezone
           from pathlib import Path
 
           root = Path(".artifacts/m8_2_aggregate")
+          source_commit = os.environ["EXPECTED_CODE_SHA"]
           aggregate = json.loads((root / "aggregate_summary.json").read_text())
           report = json.loads((root / "m8_microstructure_report.json").read_text())
           if report.get("status") != "ANALYZED":
@@ -453,7 +455,7 @@ jobs:
           **Date:** {datetime.now(timezone.utc).date().isoformat()}
           **Status:** {status}
           **Soak ID:** {aggregate['soak_id']}
-          **Source commit:** {aggregate['code_commit_sha']}
+          **Capture source commit:** {source_commit}
           **Market:** BTCUSDT, public Nobitex Spot feeds only
 
           ## Decision
