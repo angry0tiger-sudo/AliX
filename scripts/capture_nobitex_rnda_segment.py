@@ -1,4 +1,5 @@
 """Apply the RND-A public-only policy around the existing Nobitex capture engine."""
+
 from __future__ import annotations
 
 import argparse
@@ -132,9 +133,7 @@ def run_capture_segment(duration_minutes: int, output_dir: Path) -> dict[str, An
         capture._seed_recent_trades = original_seed
     if not isinstance(manifest, dict):
         raise TypeError("CAPTURE_ENGINE_MANIFEST_INVALID")
-    return _pin_rnda_metadata(
-        output_dir, manifest, market_metadata, metadata_error
-    )
+    return _pin_rnda_metadata(output_dir, manifest, market_metadata, metadata_error)
 
 
 def main() -> int:
@@ -157,9 +156,7 @@ def main() -> int:
     )
     return (
         0
-        if isinstance(counts, dict)
-        and counts.get("orderbook")
-        and counts.get("trades")
+        if isinstance(counts, dict) and counts.get("orderbook") and counts.get("trades")
         else 1
     )
 
