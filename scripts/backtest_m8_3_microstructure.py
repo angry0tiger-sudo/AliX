@@ -421,6 +421,8 @@ def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
         "max_drawdown_pct": max_dd,
     }
 
+
+
 def _simulate(
     bars: Sequence[MinuteBar],
     start_index: int,
@@ -651,9 +653,7 @@ def _calibration_thresholds(
 def _index_bars_by_segment(
     bars: Sequence[MinuteBar], windows: Sequence[SegmentWindow]
 ) -> dict[int, dict[int, MinuteBar]]:
-    result: dict[int, dict[int, MinuteBar]] = {
-        window.number: {} for window in windows
-    }
+    result: dict[int, dict[int, MinuteBar]] = {window.number: {} for window in windows}
     for bar in bars:
         result[bar.segment][bar.minute_ms] = bar
     return result
@@ -701,12 +701,8 @@ def _dataset_metadata(
     return {
         "soak_id": manifest["soak_id"],
         "capture_source_commit": manifest["code_commit_sha"],
-        "aggregate_workflow_run_id": summary.get(
-            "workflow_run_id", "46262355183"
-        ),
-        "aggregate_artifact_name": (
-            "alix-m8-2-btcusdt-46123643705-aggregate-analysis"
-        ),
+        "aggregate_workflow_run_id": summary.get("workflow_run_id", "46262355183"),
+        "aggregate_artifact_name": ("alix-m8-2-btcusdt-46123643705-aggregate-analysis"),
         "analysis_archive_sha256": expected_sha256,
         "segment_count": len(windows),
         "orderbook_records": len(book_rows),
@@ -714,9 +710,7 @@ def _dataset_metadata(
             float(manifest.get("total_actual_capture_seconds", 0.0)) / 60.0,
             3,
         ),
-        "inter_segment_gap_count": int(
-            coverage.get("inter_segment_gap_count", 0)
-        ),
+        "inter_segment_gap_count": int(coverage.get("inter_segment_gap_count", 0)),
         "one_minute_candles": len(bars),
         "partial_minute_candles_excluded": partial_bars,
     }
@@ -799,9 +793,7 @@ def _build_report(
     }
 
 
-def _write_backtest_outputs(
-    report: dict[str, Any], output_dir: Path
-) -> None:
+def _write_backtest_outputs(report: dict[str, Any], output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     report_path = output_dir / "m8_3_backtest_report.json"
     report_path.write_text(
@@ -847,6 +839,8 @@ def run_backtest(
     )
     _write_backtest_outputs(report, output_dir)
     return report
+
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
