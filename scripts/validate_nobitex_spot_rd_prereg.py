@@ -150,8 +150,11 @@ def main() -> int:
             "maximum_drawdown_pct": 15.0,
             "minimum_stable_folds": 3,
         }
-        for key, expected in evaluation_expectations.items():
-            check(evaluation.get(key) == expected, f"ECONOMIC_GATE:{key}")
+        for key, expected_evaluation in evaluation_expectations.items():
+            check(
+                evaluation.get(key) == expected_evaluation,
+                f"ECONOMIC_GATE:{key}",
+            )
 
         safety = section(config, "safety")
         check(safety.get("Champion") is None, "CHAMPION")
