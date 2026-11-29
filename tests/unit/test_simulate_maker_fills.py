@@ -256,11 +256,7 @@ def test_sell_quote_is_replaced_after_ttl_cancellation_while_inventory_remains()
     None
 ):
     replay = QueueReplay(
-        [],
-        [],
-        cost_bps=50,
-        initial_nav=Decimal("10000"),
-        oos_end_ms=6_500
+        [], [], cost_bps=50, initial_nav=Decimal("10000"), oos_end_ms=6_500
     )
     replay.inventory = Decimal("0.1")
     replay.cash -= replay.inventory * Decimal("100")
@@ -278,7 +274,8 @@ def test_sell_quote_is_replaced_after_ttl_cancellation_while_inventory_remains()
 
 def test_quote_quantity_is_rounded_to_public_amount_step_and_minimum_notional() -> None:
     replay = QueueReplay(
-        [], [],
+        [],
+        [],
         cost_bps=50,
         initial_nav=Decimal("10000"),
         amount_step=Decimal("0.001"),
