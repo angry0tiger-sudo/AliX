@@ -168,7 +168,10 @@ def validate_dataset(dataset_dir: Path) -> dict[str, Any]:
     expected_digest = digest_parts[0]
     if _sha256(manifest_path) != expected_digest:
         raise DataBlocked("DATASET_MANIFEST_SHA256_MISMATCH")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    raw_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(raw_manifest, dict):
+        raise DataBlocked("DATASET_MANIFEST_SCHEMA_INVALID")
+    manifest: dict[str, Any] = raw_manifest
     if manifest.get("status") != "DATA_READY":
         raise DataBlocked(f"DATASET_NOT_READY:{manifest.get('status', 'UNKNOWN')}")
     if manifest.get("venue") != "NOBITEX_SPOT" or manifest.get("symbol") != "BTCUSDT":
@@ -510,14 +513,14 @@ class QueueReplay:
                 order = self.order
                 if order is None or order.order_id != payload or order.cancel_requested:
                     continue
-                book = self.latest_book
-                if book is None or timestamp - book.timestamp_ms > self.max_book_age_ms:
+                arrival_book = self.latest_book
+                if arrival_book is None or timestamp - arrival_book.timestamp_ms > self.max_book_age_ms:
                     order.active = False
                     self.order = None
                     continue
-                marketable = (order.side == "BUY" and order.price >= book.ask) or (
-                    order.side == "SELL" and order.price <= book.bid
-                )
+                marketable = (
+                    order.side == "BUY" and order.price >= arrival_book.ask
+                ) or (order.side == "SELL" and order.price <= arrival_book.bid)
                 if marketable:
                     order.active = False
                     self.order = None
