@@ -23,9 +23,10 @@ def read_public_market_metadata() -> tuple[dict[str, Any] | None, str | None]:
         amount_precisions = options.get("amountPrecisions")
         price_precisions = options.get("pricePrecisions")
         minimum_orders = options.get("minOrders")
-        if not all(
-            isinstance(value, dict)
-            for value in (amount_precisions, price_precisions, minimum_orders)
+        if (
+            not isinstance(amount_precisions, dict)
+            or not isinstance(price_precisions, dict)
+            or not isinstance(minimum_orders, dict)
         ):
             raise ValueError("NOBITEX_OPTIONS_PRECISION_FIELDS_MISSING")
         amount_step = amount_precisions.get("BTCUSDT")
@@ -122,8 +123,8 @@ def run_capture_segment(duration_minutes: int, output_dir: Path) -> dict[str, An
     market_metadata, metadata_error = read_public_market_metadata()
     original_seed = capture._seed_recent_trades
 
-    def suppress_rest_trade_seed(_: capture.CaptureState) -> None:
-        return None
+    def suppress_rest_trade_seed(state: capture.CaptureState) -> None:
+        del state
 
     capture._seed_recent_trades = suppress_rest_trade_seed
     os.environ["ALIX_DISABLE_REST_TRADE_SEED"] = "true"
