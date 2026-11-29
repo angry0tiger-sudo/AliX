@@ -134,9 +134,7 @@ def validate_cost_model(config: dict[str, object]) -> None:
         costs.get("all_in_round_trip_cost_scenarios_bps") == [50.0, 90.0],
         "COST_SCENARIOS",
     )
-    friction_rule = (
-        "max(cost_scenario_bps, measured_maker_buy_fee_bps + measured_maker_sell_fee_bps)"
-    )
+    friction_rule = "max(cost_scenario_bps, measured_maker_buy_fee_bps + measured_maker_sell_fee_bps)"
     check(
         costs.get("effective_round_trip_friction_rule") == friction_rule,
         "FRICTION_RULE",
@@ -188,7 +186,13 @@ def validate_safety(config: dict[str, object]) -> None:
 
 
 def validate_documentation() -> None:
-    prereg = ROOT / "docs" / "research" / "preregistration" / "NOBITEX_RNDA_PREREGISTRATION.md"
+    prereg = (
+        ROOT
+        / "docs"
+        / "research"
+        / "preregistration"
+        / "NOBITEX_RNDA_PREREGISTRATION.md"
+    )
     report = ROOT / "docs" / "research" / "ALIx_NOBITEX_SPOT_RD_RESEARCH_2026-11-29.md"
     check(prereg.is_file(), "PREREG_DOC")
     check(report.is_file(), "RESEARCH_REPORT")
