@@ -40,8 +40,7 @@ def github_json(path: str, token: str) -> dict[str, object]:
         },
     )
     try:
-        # nosec B310: API is pinned to the HTTPS-only GitHub API origin above.
-        with urlopen(request, timeout=15) as response:
+        with urlopen(request, timeout=15) as response:  # nosec B310
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise GuardError(f"GITHUB_MAIN_TREE_LOOKUP_FAILED:{exc}") from exc
