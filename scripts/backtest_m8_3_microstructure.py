@@ -31,13 +31,30 @@ ROUND_TRIP_COSTS_BPS = (50.0, 90.0)
 NET_PF_THRESHOLD = 1.10
 MINUTE_MS = 60_000
 ORDERBOOK_FIELDS = (
-    "captured_at_utc", "source", "exchange_timestamp_ms", "offset",
-    "best_bid_price", "best_bid_size", "best_ask_price", "best_ask_size",
-    "spread", "mid_price", "bids_top_json", "asks_top_json",
+    "captured_at_utc",
+    "source",
+    "exchange_timestamp_ms",
+    "offset",
+    "best_bid_price",
+    "best_bid_size",
+    "best_ask_price",
+    "best_ask_size",
+    "spread",
+    "mid_price",
+    "bids_top_json",
+    "asks_top_json",
 )
 GAP_FIELDS = (
-    "stream", "gap_start_utc", "gap_end_utc", "gap_start_ms", "gap_end_ms",
-    "reason", "previous_offset", "next_offset", "replay_attempted", "replay_available",
+    "stream",
+    "gap_start_utc",
+    "gap_end_utc",
+    "gap_start_ms",
+    "gap_end_ms",
+    "reason",
+    "previous_offset",
+    "next_offset",
+    "replay_attempted",
+    "replay_available",
 )
 
 
@@ -108,7 +125,10 @@ def _assert_dataset_identity(
         raise BacktestInputError("UNSUPPORTED_AGGREGATE_SCHEMA")
     if manifest.get("market") != "BTCUSDT":
         raise BacktestInputError("EXPECTED_BTCUSDT_AGGREGATE")
-    if manifest.get("soak_id") != EXPECTED_SOAK_ID or summary.get("soak_id") != EXPECTED_SOAK_ID:
+    if (
+        manifest.get("soak_id") != EXPECTED_SOAK_ID
+        or summary.get("soak_id") != EXPECTED_SOAK_ID
+    ):
         raise BacktestInputError("SOAK_ID_MISMATCH")
     if manifest.get("code_commit_sha") != EXPECTED_SOURCE_COMMIT:
         raise BacktestInputError("CAPTURE_SOURCE_COMMIT_MISMATCH")
@@ -142,7 +162,10 @@ def _assert_capture_contract(manifest: dict[str, Any], summary: dict[str, Any]) 
 
 def _segment_windows(manifest: dict[str, Any]) -> list[SegmentWindow]:
     source_segments = manifest.get("source_segments")
-    if not isinstance(source_segments, list) or len(source_segments) != EXPECTED_SEGMENTS:
+    if (
+        not isinstance(source_segments, list)
+        or len(source_segments) != EXPECTED_SEGMENTS
+    ):
         raise BacktestInputError("SOURCE_SEGMENT_INVENTORY_MISMATCH")
     windows: list[SegmentWindow] = []
     for number, item in enumerate(source_segments, start=1):
@@ -190,17 +213,27 @@ def _verified_csv(
 
 def _load_dataset(
     archive_path: Path, summary_path: Path, expected_sha256: str
-) -> tuple[dict[str, Any], list[SegmentWindow], list[dict[str, str]], list[dict[str, str]]]:
+) -> tuple[
+    dict[str, Any], list[SegmentWindow], list[dict[str, str]], list[dict[str, str]]
+]:
     payload = archive_path.read_bytes()
     if _sha256(payload) != expected_sha256:
         raise BacktestInputError("AGGREGATE_ARCHIVE_SHA256_MISMATCH")
     summary = _json_object(summary_path.read_bytes(), "AGGREGATE_SUMMARY")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        required = {"manifest.json", "manifest.sha256", "orderbook.csv", "trades.csv", "gaps.csv"}
+        required = {
+            "manifest.json",
+            "manifest.sha256",
+            "orderbook.csv",
+            "trades.csv",
+            "gaps.csv",
+        }
         if set(archive.namelist()) != required:
             raise BacktestInputError("AGGREGATE_ARCHIVE_LAYOUT_MISMATCH")
         manifest_bytes = archive.read("manifest.json")
-        manifest_digest = archive.read("manifest.sha256").decode("utf-8").strip().split()
+        manifest_digest = (
+            archive.read("manifest.sha256").decode("utf-8").strip().split()
+        )
         if manifest_digest != [_sha256(manifest_bytes), "manifest.json"]:
             raise BacktestInputError("AGGREGATE_MANIFEST_SHA256_MISMATCH")
         manifest = _json_object(manifest_bytes, "AGGREGATE_MANIFEST")
@@ -213,8 +246,13 @@ def _load_dataset(
             manifest,
             "trades.csv",
             (
-                "captured_at_utc", "source", "exchange_timestamp_ms",
-                "side", "price", "volume", "offset",
+                "captured_at_utc",
+                "source",
+                "exchange_timestamp_ms",
+                "side",
+                "price",
+                "volume",
+                "offset",
             ),
         )
         gaps = _verified_csv(archive, manifest, "gaps.csv", GAP_FIELDS)
@@ -225,10 +263,7 @@ def _load_dataset(
 
 
 def _find_segment(captured_ms: int, windows: Sequence[SegmentWindow]) -> SegmentWindow:
-    matches = [
-        item for item in windows
-        if item.start_ms <= captured_ms <= item.end_ms
-    ]
+    matches = [item for item in windows if item.start_ms <= captured_ms <= item.end_ms]
     if len(matches) != 1:
         raise BacktestInputError("ORDERBOOK_ROW_OUTSIDE_EXACTLY_ONE_SOURCE_SEGMENT")
     return matches[0]
@@ -237,7 +272,9 @@ def _find_segment(captured_ms: int, windows: Sequence[SegmentWindow]) -> Segment
 def _build_minute_bars(
     rows: Sequence[dict[str, str]], windows: Sequence[SegmentWindow]
 ) -> tuple[list[MinuteBar], int]:
-    grouped: dict[tuple[int, int], list[tuple[int, float, float, float]]] = defaultdict(list)
+    grouped: dict[tuple[int, int], list[tuple[int, float, float, float]]] = defaultdict(
+        list
+    )
     window_by_number = {item.number: item for item in windows}
     for row in rows:
         window = _find_segment(_utc_ms(row["captured_at_utc"]), windows)
@@ -269,8 +306,15 @@ def _build_minute_bars(
         last = observations[-1]
         bars.append(
             MinuteBar(
-                segment, minute_ms, mids[0], max(mids), min(mids), mids[-1],
-                last[2], last[3], len(observations),
+                segment,
+                minute_ms,
+                mids[0],
+                max(mids),
+                min(mids),
+                mids[-1],
+                last[2],
+                last[3],
+                len(observations),
             )
         )
     bars.sort(key=lambda item: (item.minute_ms, item.segment))
@@ -323,7 +367,9 @@ def _window_is_contiguous(
     for offset in range(0, exit_ms - entry_ms + MINUTE_MS, MINUTE_MS):
         if entry_ms + offset not in available:
             return False
-    return not any(start <= exit_ms and end >= entry_ms for start, end in gaps.get(segment, []))
+    return not any(
+        start <= exit_ms and end >= entry_ms for start, end in gaps.get(segment, [])
+    )
 
 
 def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
@@ -344,9 +390,8 @@ def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
         peak = max(peak, equity)
         if peak > 0.0:
             max_dd = max(max_dd, (peak - equity) / peak * 100.0)
-    passed = (
-        (net_pf is not None and net_pf > NET_PF_THRESHOLD)
-        or (pf_status == "INFINITE_NO_LOSSES" and profit > 0.0)
+    passed = (net_pf is not None and net_pf > NET_PF_THRESHOLD) or (
+        pf_status == "INFINITE_NO_LOSSES" and profit > 0.0
     )
     wins = sum(value > 0.0 for value in pnl)
     return {
@@ -397,8 +442,14 @@ def _simulate(
         gross_bps = math.log(exit_bar.close / bar.close) * 10_000.0
         trades.append(
             Trade(
-                bar.segment, bar.minute_ms, exit_ms, bar.close, exit_bar.close,
-                gross_bps, cost, gross_bps - cost,
+                bar.segment,
+                bar.minute_ms,
+                exit_ms,
+                bar.close,
+                exit_bar.close,
+                gross_bps,
+                cost,
+                gross_bps - cost,
             )
         )
         last_exit_by_segment[bar.segment] = exit_ms
@@ -427,7 +478,9 @@ def _pf_value(item: dict[str, Any]) -> float:
 def _best_by_cost(strategies: Sequence[dict[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for cost in ROUND_TRIP_COSTS_BPS:
-        candidates = [item for item in strategies if item["round_trip_cost_bps"] == cost]
+        candidates = [
+            item for item in strategies if item["round_trip_cost_bps"] == cost
+        ]
         best = max(
             candidates,
             key=lambda item: (
@@ -602,9 +655,15 @@ def run_backtest(
                 for cost in ROUND_TRIP_COSTS_BPS:
                     strategies.append(
                         _simulate(
-                            bars, calibration_count, feature,
-                            thresholds[feature][percentile], percentile, hold, cost,
-                            bars_by_segment, gaps_by_segment,
+                            bars,
+                            calibration_count,
+                            feature,
+                            thresholds[feature][percentile],
+                            percentile,
+                            hold,
+                            cost,
+                            bars_by_segment,
+                            gaps_by_segment,
                         )
                     )
     best = _best_by_cost(strategies)
@@ -699,7 +758,10 @@ def main() -> int:
     parser.add_argument("--expected-archive-sha256", default=EXPECTED_ARCHIVE_SHA256)
     args = parser.parse_args()
     report = run_backtest(
-        args.archive, args.aggregate_summary, args.output_dir, args.expected_archive_sha256
+        args.archive,
+        args.aggregate_summary,
+        args.output_dir,
+        args.expected_archive_sha256,
     )
     print(
         json.dumps(

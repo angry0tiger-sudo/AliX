@@ -10,9 +10,7 @@ from scripts.backtest_m8_3_microstructure import (
 
 
 def _bar(segment: int, minute: int, close: float = 100.0) -> MinuteBar:
-    return MinuteBar(
-        segment, minute * 60_000, close, close, close, close, 0.9, 0.2, 50
-    )
+    return MinuteBar(segment, minute * 60_000, close, close, close, close, 0.9, 0.2, 50)
 
 
 def test_nearest_rank_quantile_uses_training_values_only() -> None:
@@ -52,8 +50,6 @@ def test_simulation_rejects_a_recorded_gap() -> None:
     bars = [_bar(1, minute) for minute in range(7)]
     by_segment = {1: {bar.minute_ms: bar for bar in bars}}
     gaps = {1: [(2 * 60_000, 3 * 60_000)]}
-    result = _simulate(
-        bars, 0, "obi_top5", 0.5, 0.95, 5, 90.0, by_segment, gaps
-    )
+    result = _simulate(bars, 0, "obi_top5", 0.5, 0.95, 5, 90.0, by_segment, gaps)
     assert result["trades"] == 0
     assert result["skipped_incomplete_or_gap_window"] > 0
