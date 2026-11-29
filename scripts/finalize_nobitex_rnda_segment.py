@@ -34,7 +34,11 @@ def parse_utc(value: str) -> datetime:
 def ensure_capture_manifest(root: Path, duration_minutes: int) -> dict[str, Any]:
     path = root / "manifest.json"
     if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
+        raw_manifest = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw_manifest, dict):
+            raise ValueError("CAPTURE_MANIFEST_SCHEMA_INVALID")
+        manifest: dict[str, Any] = raw_manifest
+        return manifest
     now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     return write_capture_artifacts(
         root,
