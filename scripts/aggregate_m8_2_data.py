@@ -174,22 +174,27 @@ def _download_artifact_zip(repo: str, artifact_id: int, token: str) -> bytes:
     return response.content
 
 
-def _list_artifacts(repo: str, token: str) -> list[dict[str, Any]]:
+def _list_artifacts(
+    repo: str, token: str, run_id: str
+) -> list[dict[str, Any]]:
+    if not run_id.isascii() or not run_id.isdigit():
+        raise AggregateError("INVALID_SOAK_RUN_ID")
+
     result: list[dict[str, Any]] = []
     for page in range(1, 11):
         url = (
-            f"https://api.github.com/repos/{repo}/actions/artifacts"
+            f"https://api.github.com/repos/{repo}/actions/runs/{run_id}/artifacts"
             f"?per_page=100&page={page}"
         )
         payload = json.loads(_api_get(url, token).decode("utf-8"))
         batch = payload.get("artifacts")
         if not isinstance(batch, list):
-            raise AggregateError("GITHUB_ARTIFACT_LIST_INVALID")
+            raise AggregateError("GITHUB_RUN_ARTIFACT_LIST_INVALID")
         result.extend(item for item in batch if isinstance(item, dict))
         if len(batch) < 100:
             break
     else:
-        raise AggregateError("GITHUB_ARTIFACT_LIST_EXCEEDS_1000")
+        raise AggregateError("GITHUB_RUN_ARTIFACT_LIST_EXCEEDS_1000")
     return result
 
 
@@ -623,7 +628,7 @@ def aggregate(
         raise AggregateError("M8_2_REQUIRES_14_SEGMENTS_FOR_AT_LEAST_24H_CAPTURE")
     output_dir.mkdir(parents=True, exist_ok=True)
     by_segment = _select_segment_artifacts(
-        _list_artifacts(repo, token), soak_id, expected_segments
+        _list_artifacts(repo, token, soak_id), soak_id, expected_segments
     )
     segment_meta, segment_dirs = _load_all_segments(
         by_segment,

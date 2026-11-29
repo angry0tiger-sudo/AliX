@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   preflight:
-    if: github.ref == 'refs/heads/research/nobitex-hf-strategy'
+    if: ${{ github.ref == 'refs/heads/research/nobitex-hf-strategy' && !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -134,6 +134,7 @@ jobs:
           PY
 
   capture_01:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: preflight
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -144,6 +145,7 @@ jobs:
       wait_before_capture: false
 
   capture_02:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_01]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -154,6 +156,7 @@ jobs:
       wait_before_capture: true
 
   capture_03:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_02]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -164,6 +167,7 @@ jobs:
       wait_before_capture: true
 
   capture_04:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_03]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -174,6 +178,7 @@ jobs:
       wait_before_capture: true
 
   capture_05:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_04]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -184,6 +189,7 @@ jobs:
       wait_before_capture: true
 
   capture_06:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_05]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -194,6 +200,7 @@ jobs:
       wait_before_capture: true
 
   capture_07:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_06]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -204,6 +211,7 @@ jobs:
       wait_before_capture: true
 
   capture_08:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_07]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -214,6 +222,7 @@ jobs:
       wait_before_capture: true
 
   capture_09:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_08]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -224,6 +233,7 @@ jobs:
       wait_before_capture: true
 
   capture_10:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_09]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -234,6 +244,7 @@ jobs:
       wait_before_capture: true
 
   capture_11:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_10]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -244,6 +255,7 @@ jobs:
       wait_before_capture: true
 
   capture_12:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_11]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -254,6 +266,7 @@ jobs:
       wait_before_capture: true
 
   capture_13:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_12]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -264,6 +277,7 @@ jobs:
       wait_before_capture: true
 
   capture_14:
+    if: ${{ !contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
     needs: [preflight, capture_13]
     uses: ./.github/workflows/m8-2-capture-segment.yml
     with:
@@ -277,7 +291,7 @@ jobs:
 
   aggregate_analyze_adr:
     needs: capture_14
-    if: needs.capture_14.result == 'success'
+    if: ${{ always() && (contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') || needs.capture_14.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -286,8 +300,8 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
-      EXPECTED_CODE_SHA: ${{ github.sha }}
-      SOAK_ID: ${{ github.run_id }}
+      EXPECTED_CODE_SHA: ${{ contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') && '4ceb9518fc24bec3e00c490a47fb3788954f88ec' || github.sha }}
+      SOAK_ID: ${{ contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') && '46123643705' || github.run_id }}
       ALIX_DRY_RUN: "true"
       ALIX_ALLOW_LIVE_TRADING: "false"
       PYTHONUNBUFFERED: "1"
@@ -302,6 +316,59 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Wait for Standard CI on this exact analysis commit
+        if: ${{ contains(github.event.head_commit.message, '[M8.2-AGGREGATE-ONLY]') }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          expected_sha = os.environ["EXPECTED_SHA"]
+          token = os.environ["GITHUB_TOKEN"]
+          url = (
+              f"https://api.github.com/repos/{repository}/actions/runs"
+              f"?head_sha={expected_sha}&per_page=100"
+          )
+          deadline = time.monotonic() + 30 * 60
+          while time.monotonic() < deadline:
+              request = Request(url, headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              })
+              with urlopen(request, timeout=30) as response:
+                  payload = json.load(response)
+              candidates = [
+                  run for run in payload.get("workflow_runs", [])
+                  if run.get("head_sha") == expected_sha
+                  and run.get("path") == ".github/workflows/ci.yml"
+                  and run.get("name") == "AliX Continuous Integration"
+              ]
+              if candidates:
+                  selected = max(candidates, key=lambda item: item.get("created_at", ""))
+                  if selected.get("status") == "completed":
+                      if selected.get("conclusion") != "success":
+                          raise SystemExit(
+                              f"STANDARD_CI_NOT_GREEN run_id={selected.get('id')} "
+                              f"conclusion={selected.get('conclusion')}"
+                          )
+                      print(
+                          f"STANDARD_CI_GREEN run_id={selected.get('id')} "
+                          f"sha={expected_sha}"
+                      )
+                      break
+              time.sleep(20)
+          else:
+              raise SystemExit("STANDARD_CI_DID_NOT_COMPLETE_SUCCESSFULLY")
+          PY
 
       - name: Install pinned HTTPS artifact downloader
         run: |

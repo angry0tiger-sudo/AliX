@@ -6,6 +6,7 @@ from scripts.aggregate_m8_2_data import (
     AggregateError,
     inter_segment_gap_rows,
     stable_timestamp_sort,
+    _list_artifacts,
 )
 
 
@@ -100,3 +101,34 @@ def test_artifact_download_rejects_http_signed_redirect() -> None:
             _download_artifact_zip("owner/repo", 123, "gh-token")
 
     assert get.call_count == 1
+
+def test_artifact_inventory_is_scoped_to_requested_workflow_run() -> None:
+    import json
+    from unittest.mock import patch
+
+    artifacts = [
+        {
+            "id": 123,
+            "name": "alix-m8-2-btcusdt-46123643705-segment-1-run-46123643705",
+            "workflow_run": {"id": 46123643705},
+        }
+    ]
+    payload = json.dumps({"artifacts": artifacts}).encode("utf-8")
+    expected_url = (
+        "https://api.github.com/repos/owner/repo/actions/runs/"
+        "46123643705/artifacts?per_page=100&page=1"
+    )
+
+    with patch(
+        "scripts.aggregate_m8_2_data._api_get", return_value=payload
+    ) as api_get:
+        result = _list_artifacts("owner/repo", "gh-token", "46123643705")
+
+    assert result == artifacts
+    api_get.assert_called_once_with(expected_url, "gh-token")
+
+
+def test_artifact_inventory_rejects_non_numeric_workflow_run_id() -> None:
+    with pytest.raises(AggregateError, match="INVALID_SOAK_RUN_ID"):
+        _list_artifacts("owner/repo", "gh-token", "../artifacts")
+
