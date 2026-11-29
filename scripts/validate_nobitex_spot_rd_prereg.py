@@ -40,6 +40,7 @@ def github_json(path: str, token: str) -> dict[str, object]:
         },
     )
     try:
+        # nosec B310: API is pinned to the HTTPS-only GitHub API origin above.
         with urlopen(request, timeout=15) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
