@@ -3,8 +3,11 @@
   "venue": "NOBITEX_SPOT",
   "symbol": "BTCUSDT",
   "field": "public:trades-{marketSymbol}.type",
-  "allowed_values": ["buy", "sell"],
-  "status": "UNVERIFIED",
+  "allowed_values": [
+    "buy",
+    "sell"
+  ],
+  "status": "PROXY_ONLY",
   "type_to_aggressor": null,
   "evidence": [
     {
@@ -18,13 +21,23 @@
       "observation": "The public trade response documents type as buy/sell without specifying whether it is the aggressor side or passive side."
     }
   ],
-  "decision": "DATA_BLOCKED",
-  "reason": "Official public documentation reviewed on 2026-11-29 does not explicitly bind the type field to taker/aggressor side. No guessed mapping or future-price inference is permitted.",
+  "decision": "PROXY_ONLY_DIAGNOSTIC",
+  "reason": "Owner directive dated 2026-11-29 authorizes the direct type-to-aggressor mapping as an explicitly unverified diagnostic proxy only. It is not authoritative proof and cannot qualify any result for ADR-079 confirmatory economic gates, Champion promotion, or trading authorization.",
   "verification_requirements": [
     "An official Nobitex statement explicitly defining the type field as the taker/aggressor side, or equivalent authoritative protocol evidence.",
     "Document exact URL, retrieval date, relevant statement and verified buy/sell mapping.",
     "Independent review and hash pin before changing status to VERIFIED."
   ],
   "future_price_inference_allowed": false,
-  "heuristic_mapping_allowed": false
+  "heuristic_mapping_allowed": false,
+  "proxy_type_to_aggressor": {
+    "buy": "BUY_AGGRESSOR",
+    "sell": "SELL_AGGRESSOR"
+  },
+  "source_semantics_verified": false,
+  "owner_authorized_proxy": true,
+  "proxy_scope": "DIAGNOSTIC_ONLY",
+  "proxy_mapping_allowed_for_diagnostics_only": true,
+  "proxy_assumption": "For exploratory replay only, assume public trade type=buy denotes a buyer-initiated/aggressor buy and type=sell denotes a seller-initiated/aggressor sell.",
+  "proxy_limitation": "Official Nobitex documentation does not define whether type is the aggressor or passive participant side. The inverse mapping remains plausible; no future-price inference is permitted."
 }

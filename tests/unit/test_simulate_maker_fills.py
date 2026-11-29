@@ -14,6 +14,7 @@ from scripts.simulate_maker_fills import (
     QueueReplay,
     Trade,
     load_verified_trade_mapping,
+    load_trade_mapping,
     run_from_dataset,
 )
 
@@ -57,16 +58,25 @@ def test_official_docs_do_not_unlock_trade_side_mapping() -> None:
         load_verified_trade_mapping(path)
 
 
-def test_simulator_blocks_before_opening_dataset_when_side_unverified(
+def test_proxy_mapping_is_diagnostic_only_and_nav_remains_a_hard_block(
     tmp_path: Path,
 ) -> None:
+    semantics_path = Path("config/research/nobitex_trade_side_verification.json")
+    mapping, proxy_only = load_trade_mapping(semantics_path)
+    assert mapping == {"buy": "BUY_AGGRESSOR", "sell": "SELL_AGGRESSOR"}
+    assert proxy_only is True
+
     report = run_from_dataset(
         tmp_path / "dataset-does-not-exist",
-        Path("config/research/nobitex_trade_side_verification.json"),
+        semantics_path,
         CONFIG,
     )
     assert report["status"] == "DATA_BLOCKED"
-    assert report["blocking_reason"] == "TRADE_SIDE_AGGRESSOR_SEMANTICS_UNVERIFIED"
+    assert report["blocking_reason"] == "INITIAL_NAV_NOT_PREREGISTERED"
+    assert report["trade_side_semantics_status"] == "PROXY_ONLY"
+    assert report["trade_side_semantics_verified"] is False
+    assert report["eligible_for_adr_079_confirmatory_gates"] is False
+    assert report["trade_side_mapping"] == mapping
     assert report["economic_metrics"] == {
         "NetPF": None,
         "MaxDD_pct": None,

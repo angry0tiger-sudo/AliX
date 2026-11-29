@@ -128,15 +128,27 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_verified_trade_mapping(path: Path) -> dict[str, str]:
-    """Require explicit source-backed aggressor-side proof; there is no heuristic."""
+def _read_semantics_payload(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise DataBlocked("TRADE_SIDE_VERIFICATION_FILE_MISSING")
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise DataBlocked("TRADE_SIDE_VERIFICATION_SCHEMA_INVALID")
-    if payload.get("status") != "VERIFIED":
-        raise DataBlocked("TRADE_SIDE_AGGRESSOR_SEMANTICS_UNVERIFIED")
+    return payload
+
+
+def _has_official_aggressor_evidence(evidence: object) -> bool:
+    if not isinstance(evidence, list) or not evidence:
+        return False
+    return any(
+        isinstance(item, dict)
+        and str(item.get("url", "")).startswith("https://")
+        and len(str(item.get("explicit_aggressor_statement", "")).strip()) >= 20
+        for item in evidence
+    )
+
+
+def _validate_official_mapping(payload: dict[str, Any]) -> dict[str, str]:
     mapping = payload.get("type_to_aggressor")
     allowed = (
         {"buy": "BUY_AGGRESSOR", "sell": "SELL_AGGRESSOR"},
@@ -144,20 +156,48 @@ def load_verified_trade_mapping(path: Path) -> dict[str, str]:
     )
     if mapping not in allowed:
         raise DataBlocked("TRADE_SIDE_MAPPING_INVALID")
-    evidence = payload.get("evidence")
-    if not isinstance(evidence, list) or not evidence:
-        raise DataBlocked("TRADE_SIDE_VERIFICATION_EVIDENCE_MISSING")
-    if not any(
-        isinstance(item, dict)
-        and str(item.get("url", "")).startswith("https://")
-        and len(str(item.get("explicit_aggressor_statement", "")).strip()) >= 20
-        for item in evidence
-    ):
+    if not _has_official_aggressor_evidence(payload.get("evidence")):
         raise DataBlocked("TRADE_SIDE_EXPLICIT_SOURCE_EVIDENCE_MISSING")
     return {str(key): str(value) for key, value in mapping.items()}
 
 
-def validate_dataset(dataset_dir: Path) -> dict[str, Any]:
+def load_verified_trade_mapping(path: Path) -> dict[str, str]:
+    """Require explicit source-backed aggressor-side proof; there is no heuristic."""
+    payload = _read_semantics_payload(path)
+    if payload.get("status") != "VERIFIED":
+        raise DataBlocked("TRADE_SIDE_AGGRESSOR_SEMANTICS_UNVERIFIED")
+    if not payload.get("evidence"):
+        raise DataBlocked("TRADE_SIDE_VERIFICATION_EVIDENCE_MISSING")
+    return _validate_official_mapping(payload)
+
+
+def _validate_proxy_authorization(payload: dict[str, Any]) -> dict[str, str]:
+    authorized = (
+        payload.get("owner_authorized_proxy") is True
+        and payload.get("proxy_scope") == "DIAGNOSTIC_ONLY"
+        and payload.get("source_semantics_verified") is False
+        and payload.get("proxy_mapping_allowed_for_diagnostics_only") is True
+    )
+    if not authorized:
+        raise DataBlocked("TRADE_SIDE_PROXY_AUTHORIZATION_INVALID")
+    expected_proxy = {"buy": "BUY_AGGRESSOR", "sell": "SELL_AGGRESSOR"}
+    if payload.get("proxy_type_to_aggressor") != expected_proxy:
+        raise DataBlocked("TRADE_SIDE_PROXY_MAPPING_INVALID")
+    return dict(expected_proxy)
+
+
+def load_trade_mapping(path: Path) -> tuple[dict[str, str], bool]:
+    """Load a verified mapping or an explicitly authorized diagnostic-only proxy."""
+    payload = _read_semantics_payload(path)
+    status = payload.get("status")
+    if status == "VERIFIED":
+        return _validate_official_mapping(payload), False
+    if status != "PROXY_ONLY":
+        raise DataBlocked("TRADE_SIDE_AGGRESSOR_SEMANTICS_UNVERIFIED")
+    return _validate_proxy_authorization(payload), True
+
+
+def _read_dataset_manifest(dataset_dir: Path) -> dict[str, Any]:
     manifest_path = dataset_dir / "dataset_manifest.json"
     digest_path = dataset_dir / "dataset_manifest.sha256"
     if not manifest_path.is_file() or not digest_path.is_file():
@@ -165,56 +205,67 @@ def validate_dataset(dataset_dir: Path) -> dict[str, Any]:
     digest_parts = digest_path.read_text(encoding="utf-8").split()
     if not digest_parts:
         raise DataBlocked("DATASET_MANIFEST_DIGEST_MISSING")
-    expected_digest = digest_parts[0]
-    if _sha256(manifest_path) != expected_digest:
+    if _sha256(manifest_path) != digest_parts[0]:
         raise DataBlocked("DATASET_MANIFEST_SHA256_MISMATCH")
     raw_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(raw_manifest, dict):
         raise DataBlocked("DATASET_MANIFEST_SCHEMA_INVALID")
-    manifest: dict[str, Any] = raw_manifest
+    return raw_manifest
+
+
+def _validate_dataset_identity(manifest: dict[str, Any]) -> None:
     if manifest.get("status") != "DATA_READY":
         raise DataBlocked(f"DATASET_NOT_READY:{manifest.get('status', 'UNKNOWN')}")
     if manifest.get("venue") != "NOBITEX_SPOT" or manifest.get("symbol") != "BTCUSDT":
         raise DataBlocked("DATASET_MARKET_IDENTITY_INVALID")
-    expected_source_policy = (
+    expected_policy = (
         "NOBITEX_PUBLIC_REST_ORDERBOOK_AND_PUBLIC_WEBSOCKET_ORDERBOOK_AND_TRADES"
     )
-    if manifest.get("source_policy") != expected_source_policy:
+    if manifest.get("source_policy") != expected_policy:
         raise DataBlocked("DATASET_SOURCE_POLICY_INVALID")
-    if (
+    external_data_used = (
         manifest.get("external_venue_market_data_used") is not False
         or manifest.get("external_price_comparison_used") is not False
-    ):
+    )
+    if external_data_used:
         raise DataBlocked("DATASET_EXTERNAL_MARKET_DATA_FORBIDDEN")
-    if (
+    private_data_used = (
         manifest.get("private_api_calls") != 0
         or manifest.get("rest_trade_seed_records") != 0
-    ):
+    )
+    if private_data_used:
         raise DataBlocked("DATASET_PRIVATE_OR_REST_TRADE_SEED_DATA_PRESENT")
     if manifest.get("segment_count") != 84:
         raise DataBlocked("DATASET_SEGMENT_COUNT_NOT_84")
-    market_metadata = manifest.get("market_metadata")
-    if not isinstance(market_metadata, dict):
+
+
+def _validate_market_metadata(manifest: dict[str, Any]) -> None:
+    metadata = manifest.get("market_metadata")
+    if not isinstance(metadata, dict):
         raise DataBlocked("DATASET_PUBLIC_MARKET_METADATA_MISSING")
-    if market_metadata.get("symbol") != "BTCUSDT":
+    if metadata.get("symbol") != "BTCUSDT":
         raise DataBlocked("DATASET_PUBLIC_MARKET_METADATA_SYMBOL_MISMATCH")
     for key in ("amount_step", "price_tick", "minimum_order_notional_usdt"):
-        value = _decimal(market_metadata.get(key), f"MARKET_METADATA_{key.upper()}")
+        value = _decimal(metadata.get(key), f"MARKET_METADATA_{key.upper()}")
         if value <= ZERO:
             raise DataBlocked(f"DATASET_MARKET_METADATA_INVALID:{key}")
+
+
+def _validate_capture_coverage(manifest: dict[str, Any]) -> None:
     if float(manifest.get("accepted_active_hours", 0.0)) < 72.0:
         raise DataBlocked("DATASET_ACCEPTED_ACTIVE_HOURS_BELOW_72")
-    if not 167.0 <= float(manifest.get("capture_window_duration_hours", 0.0)) <= 168.0:
+    duration = float(manifest.get("capture_window_duration_hours", 0.0))
+    if not 167.0 <= duration <= 168.0:
         raise DataBlocked("DATASET_CAPTURE_WINDOW_OUTSIDE_7_DAYS")
-    capture_window = manifest.get("capture_window")
+    window = manifest.get("capture_window")
     if (
-        not isinstance(capture_window, dict)
-        or not capture_window.get("start_ms")
-        or not capture_window.get("end_ms")
+        not isinstance(window, dict)
+        or not window.get("start_ms")
+        or not window.get("end_ms")
     ):
         raise DataBlocked("DATASET_CAPTURE_WINDOW_INVALID")
-    observed_dates = capture_window.get("observed_utc_calendar_dates")
-    if not isinstance(observed_dates, list) or len(set(observed_dates)) < 7:
+    dates = window.get("observed_utc_calendar_dates")
+    if not isinstance(dates, list) or len(set(dates)) < 7:
         raise DataBlocked("DATASET_CALENDAR_COVERAGE_BELOW_7_DAYS")
     if set(manifest.get("day_night_coverage", [])) != {"UTC_DAY", "UTC_NIGHT"}:
         raise DataBlocked("DATASET_DAY_NIGHT_COVERAGE_INVALID")
@@ -227,22 +278,34 @@ def validate_dataset(dataset_dir: Path) -> dict[str, Any]:
         or manifest.get("forward_fill_used") is not False
     ):
         raise DataBlocked("DATASET_SYNTHETIC_GAP_FILL_FORBIDDEN")
+
+
+def _validate_dataset_file_hashes(dataset_dir: Path, manifest: dict[str, Any]) -> None:
     files = manifest.get("files")
     if not isinstance(files, dict):
         raise DataBlocked("DATASET_FILE_INVENTORY_MISSING")
-    for filename in (
+    filenames = (
         "orderbook_all.csv",
         "trades_all.csv",
         "gaps_all.csv",
         "orderbook_accepted.csv",
         "trades_accepted.csv",
-    ):
+    )
+    for filename in filenames:
         entry = files.get(filename)
         path = dataset_dir / filename
         if not isinstance(entry, dict) or not path.is_file():
             raise DataBlocked(f"DATASET_FILE_MISSING:{filename}")
         if _sha256(path) != entry.get("sha256"):
             raise DataBlocked(f"DATASET_FILE_SHA256_MISMATCH:{filename}")
+
+
+def validate_dataset(dataset_dir: Path) -> dict[str, Any]:
+    manifest = _read_dataset_manifest(dataset_dir)
+    _validate_dataset_identity(manifest)
+    _validate_market_metadata(manifest)
+    _validate_capture_coverage(manifest)
+    _validate_dataset_file_hashes(dataset_dir, manifest)
     return manifest
 
 
@@ -363,6 +426,21 @@ class QueueReplay:
     def _mark_equity(self, timestamp: int) -> None:
         self.equity_curve.append((timestamp, self._nav()))
 
+    def _quote_parameters(self, book: Book) -> tuple[str, Decimal, Decimal, Decimal]:
+        if self.inventory == ZERO:
+            inventory_room = max(ZERO, self._nav() * self.inventory_fraction)
+            room_quantity = inventory_room / book.bid if book.bid > ZERO else ZERO
+            nav_quantity = self._nav() * self.quote_fraction / book.bid
+            quantity = min(
+                nav_quantity, book.bid_size * self.visible_fraction, room_quantity
+            )
+            return "BUY", book.bid, book.bid_size, quantity
+        nav_quantity = self._nav() * self.quote_fraction / book.ask
+        quantity = min(
+            self.inventory, nav_quantity, book.ask_size * self.visible_fraction
+        )
+        return "SELL", book.ask, book.ask_size, quantity
+
     def _try_submit_quote(self, now_ms: int) -> None:
         if self.order is not None or self.latest_book is None:
             return
@@ -374,16 +452,7 @@ class QueueReplay:
             return
         if book.spread_bps < self.minimum_spread_bps:
             return
-        if self.inventory == ZERO:
-            side, price, visible = "BUY", book.bid, book.bid_size
-            inventory_room = max(ZERO, self._nav() * self.inventory_fraction)
-            room_qty = inventory_room / price if price > ZERO else ZERO
-            nav_qty = self._nav() * self.quote_fraction / price
-            quantity = min(nav_qty, visible * self.visible_fraction, room_qty)
-        else:
-            side, price, visible = "SELL", book.ask, book.ask_size
-            nav_qty = self._nav() * self.quote_fraction / price
-            quantity = min(self.inventory, nav_qty, visible * self.visible_fraction)
+        side, price, visible, quantity = self._quote_parameters(book)
         if quantity <= ZERO or visible <= ZERO:
             return
         tick_units = price / self.price_tick
@@ -417,6 +486,49 @@ class QueueReplay:
         order.cancel_effective_ms = now_ms + self.cancel_latency_ms
         self._push(order.cancel_effective_ms, 0, "CANCEL", order.order_id)
 
+    def _apply_buy_fill(
+        self,
+        order: MakerOrder,
+        quantity: Decimal,
+        notional: Decimal,
+        cost: Decimal,
+        timestamp: int,
+    ) -> None:
+        self.cash -= notional + cost
+        self.inventory += quantity
+        if self.current_cycle is None:
+            self.current_cycle = Cycle(entry_ms=timestamp)
+        self.current_cycle.buy_quantity += quantity
+        self.current_cycle.buy_notional += notional
+        self.current_cycle.buy_cost += cost
+        self._request_cancel(order, timestamp)
+
+    def _apply_sell_fill(
+        self, quantity: Decimal, notional: Decimal, cost: Decimal, timestamp: int
+    ) -> None:
+        if self.current_cycle is None or quantity > self.inventory:
+            raise RuntimeError("SELL_FILL_WITHOUT_INVENTORY")
+        self.cash += notional - cost
+        self.inventory -= quantity
+        self.current_cycle.sell_quantity += quantity
+        self.current_cycle.sell_notional += notional
+        self.current_cycle.sell_cost += cost
+        if self.inventory == ZERO:
+            self.current_cycle.exit_ms = timestamp
+            self.cycles.append(self.current_cycle)
+            self.current_cycle = None
+
+    def _finish_order_fill(self, order: MakerOrder, timestamp: int) -> None:
+        order.remaining = ZERO
+        order.active = False
+        if self.order is order:
+            self.order = None
+        if order.side == "BUY":
+            # Keep the cancel acknowledgement boundary before the exit quote.
+            self._request_cancel(order, timestamp)
+        elif self.inventory > ZERO:
+            self._try_submit_quote(timestamp)
+
     def _apply_fill(self, order: MakerOrder, quantity: Decimal, timestamp: int) -> None:
         if quantity <= ZERO:
             return
@@ -424,65 +536,33 @@ class QueueReplay:
         transaction_cost = notional * self.half_cost_rate
         order.remaining -= quantity
         if order.side == "BUY":
-            self.cash -= notional + transaction_cost
-            self.inventory += quantity
-            if self.current_cycle is None:
-                self.current_cycle = Cycle(entry_ms=timestamp)
-            self.current_cycle.buy_quantity += quantity
-            self.current_cycle.buy_notional += notional
-            self.current_cycle.buy_cost += transaction_cost
-            # Any entry fill triggers cancellation of the unfilled bid. The bid
-            # can still fill during the fixed 250ms cancellation window.
-            self._request_cancel(order, timestamp)
+            self._apply_buy_fill(order, quantity, notional, transaction_cost, timestamp)
         else:
-            if self.current_cycle is None or quantity > self.inventory:
-                raise RuntimeError("SELL_FILL_WITHOUT_INVENTORY")
-            self.cash += notional - transaction_cost
-            self.inventory -= quantity
-            self.current_cycle.sell_quantity += quantity
-            self.current_cycle.sell_notional += notional
-            self.current_cycle.sell_cost += transaction_cost
-            if self.inventory == ZERO:
-                self.current_cycle.exit_ms = timestamp
-                self.cycles.append(self.current_cycle)
-                self.current_cycle = None
+            self._apply_sell_fill(quantity, notional, transaction_cost, timestamp)
         if order.remaining <= ZERO:
-            order.remaining = ZERO
-            order.active = False
-            if self.order is order:
-                self.order = None
-            if order.side == "BUY":
-                # Keep the 250ms cancel acknowledgement boundary even if the
-                # displayed remainder reached zero; the exit quote follows it.
-                self._request_cancel(order, timestamp)
-            elif self.inventory > ZERO:
-                self._try_submit_quote(timestamp)
+            self._finish_order_fill(order, timestamp)
         self._mark_equity(timestamp)
 
-    def _process_trade(self, trade: Trade) -> None:
-        order = self.order
+    def _trade_can_reach_order(self, order: MakerOrder | None, trade: Trade) -> bool:
         if order is None or not order.active:
-            return
+            return False
         if trade.timestamp_ms < order.arrival_ms:
-            return
+            return False
         if (
             order.cancel_effective_ms is not None
             and trade.timestamp_ms >= order.cancel_effective_ms
         ):
-            return
-        # Only a print at the exact resting quote level can consume its queue.
-        # Trade-through prints are excluded because aggregated L2 cannot prove
-        # that the resting queue at this price was actually executed.
+            return False
+        return True
+
+    def _trade_matches_resting_price(self, order: MakerOrder, trade: Trade) -> bool:
         if order.side == "BUY":
-            eligible = (
+            return (
                 trade.aggressor_side == "SELL_AGGRESSOR" and trade.price == order.price
             )
-        else:
-            eligible = (
-                trade.aggressor_side == "BUY_AGGRESSOR" and trade.price == order.price
-            )
-        if not eligible:
-            return
+        return trade.aggressor_side == "BUY_AGGRESSOR" and trade.price == order.price
+
+    def _consume_trade_queue(self, order: MakerOrder, trade: Trade) -> None:
         available = trade.volume
         if order.queue_ahead > ZERO:
             consumed = min(order.queue_ahead, available)
@@ -492,63 +572,90 @@ class QueueReplay:
             fill_quantity = min(order.remaining, available)
             self._apply_fill(order, fill_quantity, trade.timestamp_ms)
 
-    def run(self) -> list[Cycle]:
+    def _process_trade(self, trade: Trade) -> None:
+        order = self.order
+        if not self._trade_can_reach_order(order, trade):
+            return
+        if order is None or not self._trade_matches_resting_price(order, trade):
+            return
+        self._consume_trade_queue(order, trade)
+
+    def _enqueue_market_data(self) -> None:
         for book in self.books:
             if self.oos_start_ms <= book.timestamp_ms <= self.oos_end_ms:
                 self._push(book.timestamp_ms, 1, "BOOK", book)
         for trade in self.trades:
             if self.oos_start_ms <= trade.timestamp_ms <= self.oos_end_ms:
                 self._push(trade.timestamp_ms, 2, "TRADE", trade)
+
+    def _handle_book_event(self, timestamp: int, payload: Any) -> None:
+        self.latest_book = payload
+        self._mark_equity(timestamp)
+        self._try_submit_quote(timestamp)
+
+    def _handle_arrival_event(self, timestamp: int, payload: Any) -> bool:
+        order = self.order
+        if order is None or order.order_id != payload or order.cancel_requested:
+            return False
+        arrival_book = self.latest_book
+        if (
+            arrival_book is None
+            or timestamp - arrival_book.timestamp_ms > self.max_book_age_ms
+        ):
+            order.active = False
+            self.order = None
+            return False
+        marketable = (order.side == "BUY" and order.price >= arrival_book.ask) or (
+            order.side == "SELL" and order.price <= arrival_book.bid
+        )
+        if marketable:
+            order.active = False
+            self.order = None
+            return False
+        order.active = True
+        return True
+
+    def _handle_ttl_event(self, timestamp: int, payload: Any) -> None:
+        order = self.order
+        if order is not None and order.order_id == payload and order.active:
+            self._request_cancel(order, timestamp)
+
+    def _handle_cancel_event(self, timestamp: int, payload: Any) -> None:
+        order = self.order
+        cancelled_order: MakerOrder | None = None
+        if order is not None and order.order_id == payload:
+            cancelled_order = order
+            cancelled_order.active = False
+            self.order = None
+        replace_after_cancel = self.inventory > ZERO or (
+            self.inventory == ZERO
+            and cancelled_order is not None
+            and cancelled_order.side == "BUY"
+        )
+        if replace_after_cancel:
+            self._try_submit_quote(timestamp)
+
+    def _process_event(self, timestamp: int, kind: str, payload: Any) -> None:
+        if kind == "BOOK":
+            self._handle_book_event(timestamp, payload)
+        elif kind == "TRADE":
+            self._process_trade(payload)
+        elif kind == "ARRIVAL":
+            if not self._handle_arrival_event(timestamp, payload):
+                return
+        elif kind == "TTL":
+            self._handle_ttl_event(timestamp, payload)
+        elif kind == "CANCEL":
+            self._handle_cancel_event(timestamp, payload)
+        self._mark_equity(timestamp)
+
+    def run(self) -> list[Cycle]:
+        self._enqueue_market_data()
         while self._events:
             timestamp, _, _, kind, payload = heapq.heappop(self._events)
             if timestamp > self.oos_end_ms:
                 break
-            if kind == "BOOK":
-                self.latest_book = payload
-                self._mark_equity(timestamp)
-                self._try_submit_quote(timestamp)
-            elif kind == "TRADE":
-                self._process_trade(payload)
-            elif kind == "ARRIVAL":
-                order = self.order
-                if order is None or order.order_id != payload or order.cancel_requested:
-                    continue
-                arrival_book = self.latest_book
-                if arrival_book is None or timestamp - arrival_book.timestamp_ms > self.max_book_age_ms:
-                    order.active = False
-                    self.order = None
-                    continue
-                marketable = (
-                    order.side == "BUY" and order.price >= arrival_book.ask
-                ) or (order.side == "SELL" and order.price <= arrival_book.bid)
-                if marketable:
-                    order.active = False
-                    self.order = None
-                    continue
-                order.active = True
-            elif kind == "TTL":
-                order = self.order
-                if order is not None and order.order_id == payload and order.active:
-                    self._request_cancel(order, timestamp)
-            elif kind == "CANCEL":
-                order = self.order
-                # A completely filled bid has already left the book; it still
-                # reaches this event to preserve the cancel/replace sequencing.
-                if order is None:
-                    cancelled_order = None
-                elif order.order_id == payload:
-                    cancelled_order = order
-                    cancelled_order.active = False
-                    self.order = None
-                else:
-                    cancelled_order = None
-                if self.inventory > ZERO or (
-                    self.inventory == ZERO
-                    and cancelled_order is not None
-                    and cancelled_order.side == "BUY"
-                ):
-                    self._try_submit_quote(timestamp)
-            self._mark_equity(timestamp)
+            self._process_event(timestamp, kind, payload)
         return self.cycles
 
 
@@ -573,6 +680,50 @@ def _max_drawdown(curve: list[tuple[int, Decimal]], initial_nav: Decimal) -> flo
     return float(maximum * Decimal(100))
 
 
+def _fold_cycles(cycles: list[Cycle], lower: int, upper: int) -> list[Cycle]:
+    selected: list[Cycle] = []
+    for cycle in cycles:
+        if cycle.exit_ms is not None and lower <= cycle.exit_ms < upper:
+            selected.append(cycle)
+    return selected
+
+
+def _fold_summary(
+    fold_number: int, selected: list[Cycle]
+) -> tuple[dict[str, Any], bool]:
+    pf = _profit_factor(selected)
+    net = sum((cycle.net_pnl for cycle in selected), ZERO)
+    stable = len(selected) >= 20 and net > ZERO and pf is not None and pf > 1.0
+    return (
+        {
+            "fold": fold_number,
+            "completed_cycles": len(selected),
+            "net_pf": pf,
+            "net_pnl_usdt": float(net),
+            "stable": stable,
+        },
+        stable,
+    )
+
+
+def _evaluate_folds(
+    cycles: list[Cycle], calibration_cutoff: int, end_ms: int
+) -> tuple[list[dict[str, Any]], int]:
+    oos_width = (end_ms - calibration_cutoff) / 4
+    rows: list[dict[str, Any]] = []
+    stable_folds = 0
+    for fold in range(4):
+        lower = calibration_cutoff + int(fold * oos_width)
+        upper = (
+            calibration_cutoff + int((fold + 1) * oos_width) if fold < 3 else end_ms + 1
+        )
+        selected = _fold_cycles(cycles, lower, upper)
+        row, stable = _fold_summary(fold + 1, selected)
+        rows.append(row)
+        stable_folds += int(stable)
+    return rows, stable_folds
+
+
 def evaluate_cost_scenario(
     books: list[Book],
     trades: list[Trade],
@@ -586,7 +737,6 @@ def evaluate_cost_scenario(
     minimum_order_notional: Decimal,
 ) -> SimulationResult:
     calibration_cutoff = start_ms + int((end_ms - start_ms) * 0.20)
-    oos_width = (end_ms - calibration_cutoff) / 4
     replay = QueueReplay(
         books,
         trades,
@@ -599,30 +749,7 @@ def evaluate_cost_scenario(
         oos_end_ms=end_ms,
     )
     cycles = replay.run()
-    fold_rows: list[dict[str, Any]] = []
-    stable_folds = 0
-    for fold in range(4):
-        lower = calibration_cutoff + int(fold * oos_width)
-        upper = calibration_cutoff + int((fold + 1) * oos_width)
-        selected = [
-            cycle
-            for cycle in cycles
-            if cycle.exit_ms is not None
-            and lower <= cycle.exit_ms < (upper if fold < 3 else end_ms + 1)
-        ]
-        pf = _profit_factor(selected)
-        net = sum((cycle.net_pnl for cycle in selected), ZERO)
-        stable = len(selected) >= 20 and net > ZERO and pf is not None and pf > 1.0
-        stable_folds += int(stable)
-        fold_rows.append(
-            {
-                "fold": fold + 1,
-                "completed_cycles": len(selected),
-                "net_pf": pf,
-                "net_pnl_usdt": float(net),
-                "stable": stable,
-            }
-        )
+    fold_rows, stable_folds = _evaluate_folds(cycles, calibration_cutoff, end_ms)
     net_pf = _profit_factor(cycles)
     net_pnl = sum((cycle.net_pnl for cycle in cycles), ZERO)
     max_dd = _max_drawdown(replay.equity_curve, initial_nav)
@@ -656,6 +783,10 @@ def _blocked_report(reason: str, dataset_status: str | None = None) -> dict[str,
         "status": "DATA_BLOCKED",
         "blocking_reason": reason,
         "dataset_status": dataset_status,
+        "trade_side_semantics_status": "UNVERIFIED",
+        "trade_side_semantics_verified": False,
+        "trade_side_mapping": None,
+        "eligible_for_adr_079_confirmatory_gates": False,
         "scenarios": {
             "50_bps": None,
             "90_bps": None,
@@ -676,6 +807,177 @@ def _blocked_report(reason: str, dataset_status: str | None = None) -> dict[str,
     }
 
 
+@dataclass(frozen=True)
+class ReplayInputs:
+    dataset: dict[str, Any]
+    dataset_dir: Path
+    books: list[Book]
+    trades: list[Trade]
+    amount_step: Decimal
+    price_tick: Decimal
+    minimum_order_notional: Decimal
+    start_ms: int
+    end_ms: int
+
+
+def _load_registered_nav(
+    config_file: Path, initial_nav: Decimal | None
+) -> tuple[dict[str, Any], Decimal]:
+    config = json.loads(config_file.read_text(encoding="utf-8"))
+    if (
+        not isinstance(config, dict)
+        or config.get("trial_id") != "NOBITEX-RNDA-L2-MAKER-01"
+    ):
+        raise DataBlocked("TRIAL_CONFIG_ID_MISMATCH")
+    evaluation = config.get("evaluation")
+    if not isinstance(evaluation, dict):
+        raise DataBlocked("TRIAL_EVALUATION_CONTRACT_MISSING")
+    registered_nav = evaluation.get("initial_nav_usdt")
+    if registered_nav is None:
+        raise DataBlocked("INITIAL_NAV_NOT_PREREGISTERED")
+    normalized_nav = _decimal(registered_nav, "INITIAL_NAV_USDT")
+    if normalized_nav <= ZERO:
+        raise DataBlocked("INITIAL_NAV_NOT_POSITIVE")
+    if initial_nav is not None and initial_nav != normalized_nav:
+        raise DataBlocked("INITIAL_NAV_OVERRIDE_DIFFERS_FROM_PREREGISTRATION")
+    return config, normalized_nav
+
+
+def _load_replay_inputs(dataset_dir: Path, mapping: dict[str, str]) -> ReplayInputs:
+    dataset = validate_dataset(dataset_dir)
+    books = load_books(dataset_dir / "orderbook_accepted.csv")
+    trades = load_trades(dataset_dir / "trades_accepted.csv", mapping)
+    metadata = dataset["market_metadata"]
+    amount_step = _decimal(metadata["amount_step"], "AMOUNT_STEP")
+    price_tick = _decimal(metadata["price_tick"], "PRICE_TICK")
+    minimum_notional = _decimal(
+        metadata["minimum_order_notional_usdt"], "MINIMUM_ORDER_NOTIONAL"
+    )
+    window = dataset.get("capture_window")
+    if not isinstance(window, dict):
+        raise DataBlocked("DATASET_CAPTURE_WINDOW_MISSING")
+    start_ms = int(window["start_ms"])
+    end_ms = int(window["end_ms"])
+    if end_ms <= start_ms:
+        raise DataBlocked("DATASET_CAPTURE_WINDOW_INVALID")
+    return ReplayInputs(
+        dataset=dataset,
+        dataset_dir=dataset_dir,
+        books=books,
+        trades=trades,
+        amount_step=amount_step,
+        price_tick=price_tick,
+        minimum_order_notional=minimum_notional,
+        start_ms=start_ms,
+        end_ms=end_ms,
+    )
+
+
+def _scenario_report_row(result: SimulationResult, proxy_only: bool) -> dict[str, Any]:
+    return {
+        "NetPF": result.net_pf,
+        "MaxDD_pct": result.max_dd_pct,
+        "Completed_Cycles": result.completed_cycles,
+        "positive_cycles": result.positive_cycles,
+        "negative_cycles": result.negative_cycles,
+        "net_pnl_usdt": result.net_pnl,
+        "stable_folds": result.stable_folds,
+        "folds": result.folds,
+        "incomplete_final_inventory_btc": result.incomplete_inventory,
+        "final_nav_usdt": result.final_nav,
+        "gates": result.gate_results,
+        "screening_gate_verdict_before_semantics_qualification": result.verdict,
+        "verdict": ("PROXY_ONLY_DIAGNOSTIC_NO_GO" if proxy_only else result.verdict),
+    }
+
+
+def _evaluate_scenarios(
+    config: dict[str, Any],
+    inputs: ReplayInputs,
+    initial_nav: Decimal,
+    proxy_only: bool,
+) -> dict[str, dict[str, Any]]:
+    scenarios: dict[str, dict[str, Any]] = {}
+    for cost in config["evaluation"]["cost_scenarios_bps"]:
+        result = evaluate_cost_scenario(
+            inputs.books,
+            inputs.trades,
+            cost_bps=float(cost),
+            start_ms=inputs.start_ms,
+            end_ms=inputs.end_ms,
+            initial_nav=initial_nav,
+            amount_step=inputs.amount_step,
+            price_tick=inputs.price_tick,
+            minimum_order_notional=inputs.minimum_order_notional,
+        )
+        scenarios[f"{int(cost)}_bps"] = _scenario_report_row(result, proxy_only)
+    return scenarios
+
+
+def _analysis_report(
+    config: dict[str, Any],
+    inputs: ReplayInputs,
+    mapping: dict[str, str],
+    proxy_only: bool,
+    initial_nav: Decimal,
+    scenarios: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    all_pass = all(
+        item["screening_gate_verdict_before_semantics_qualification"]
+        == "PASS_SCREENING_GATES"
+        for item in scenarios.values()
+    )
+    if proxy_only:
+        overall_verdict = "PROXY_ONLY_DIAGNOSTIC_NO_GO"
+    elif all_pass:
+        overall_verdict = "SCREENING_GATES_PASS"
+    else:
+        overall_verdict = "NO_GO"
+    manifest_digest = (inputs.dataset_dir / "dataset_manifest.sha256").read_text()
+    return {
+        "schema_version": "alix.nobitex.rnda.maker_simulation.v1",
+        "status": "ANALYZED",
+        "trial_id": config["trial_id"],
+        "dataset_sha256": manifest_digest.split()[0],
+        "trade_side_mapping": mapping,
+        "trade_side_semantics_status": "PROXY_ONLY" if proxy_only else "VERIFIED",
+        "trade_side_semantics_verified": not proxy_only,
+        "eligible_for_adr_079_confirmatory_gates": not proxy_only,
+        "analysis_qualification": (
+            "PROXY_ONLY_DIAGNOSTIC" if proxy_only else "SOURCE_VERIFIED"
+        ),
+        "initial_nav_usdt_normalization": str(initial_nav),
+        "market_metadata": inputs.dataset["market_metadata"],
+        "scenario_costs_are_all_in_round_trip_bps": True,
+        "calibration_fraction_chronological": 0.20,
+        "evaluation_folds": 4,
+        "scenarios": scenarios,
+        "overall_verdict": overall_verdict,
+        "Champion": None,
+        "order_permission": False,
+        "trading_authorization": "NO-GO",
+        "paper_orders": False,
+        "real_orders": False,
+        "private_api_calls": 0,
+        "holdout_access": False,
+        "posthack_access": False,
+    }
+
+
+def _qualify_blocked_report(
+    reason: str, mapping: dict[str, str], proxy_only: bool
+) -> dict[str, Any]:
+    report = _blocked_report(reason)
+    if mapping:
+        report["trade_side_mapping"] = mapping
+        report["trade_side_semantics_status"] = (
+            "PROXY_ONLY" if proxy_only else "VERIFIED"
+        )
+        report["trade_side_semantics_verified"] = not proxy_only
+        report["eligible_for_adr_079_confirmatory_gates"] = not proxy_only
+    return report
+
+
 def run_from_dataset(
     dataset_dir: Path,
     semantics_file: Path,
@@ -683,94 +985,16 @@ def run_from_dataset(
     *,
     initial_nav: Decimal | None = None,
 ) -> dict[str, Any]:
+    mapping: dict[str, str] = {}
+    proxy_only = False
     try:
-        # Side semantics are checked before trade CSVs are opened or parsed.
-        mapping = load_verified_trade_mapping(semantics_file)
-        config = json.loads(config_file.read_text(encoding="utf-8"))
-        if config.get("trial_id") != "NOBITEX-RNDA-L2-MAKER-01":
-            raise DataBlocked("TRIAL_CONFIG_ID_MISMATCH")
-        evaluation = config.get("evaluation")
-        if not isinstance(evaluation, dict):
-            raise DataBlocked("TRIAL_EVALUATION_CONTRACT_MISSING")
-        registered_nav = evaluation.get("initial_nav_usdt")
-        if registered_nav is None:
-            raise DataBlocked("INITIAL_NAV_NOT_PREREGISTERED")
-        normalized_nav = _decimal(registered_nav, "INITIAL_NAV_USDT")
-        if normalized_nav <= ZERO:
-            raise DataBlocked("INITIAL_NAV_NOT_POSITIVE")
-        if initial_nav is not None and initial_nav != normalized_nav:
-            raise DataBlocked("INITIAL_NAV_OVERRIDE_DIFFERS_FROM_PREREGISTRATION")
-        initial_nav = normalized_nav
-        dataset = validate_dataset(dataset_dir)
-        books = load_books(dataset_dir / "orderbook_accepted.csv")
-        trades = load_trades(dataset_dir / "trades_accepted.csv", mapping)
-        market_metadata = dataset["market_metadata"]
-        amount_step = _decimal(market_metadata["amount_step"], "AMOUNT_STEP")
-        price_tick = _decimal(market_metadata["price_tick"], "PRICE_TICK")
-        minimum_order_notional = _decimal(
-            market_metadata["minimum_order_notional_usdt"], "MINIMUM_ORDER_NOTIONAL"
+        mapping, proxy_only = load_trade_mapping(semantics_file)
+        config, registered_nav = _load_registered_nav(config_file, initial_nav)
+        inputs = _load_replay_inputs(dataset_dir, mapping)
+        scenarios = _evaluate_scenarios(config, inputs, registered_nav, proxy_only)
+        return _analysis_report(
+            config, inputs, mapping, proxy_only, registered_nav, scenarios
         )
-        window = dataset.get("capture_window")
-        if not isinstance(window, dict):
-            raise DataBlocked("DATASET_CAPTURE_WINDOW_MISSING")
-        start_ms = int(window["start_ms"])
-        end_ms = int(window["end_ms"])
-        if end_ms <= start_ms:
-            raise DataBlocked("DATASET_CAPTURE_WINDOW_INVALID")
-        scenarios: dict[str, Any] = {}
-        for cost in config["evaluation"]["cost_scenarios_bps"]:
-            result = evaluate_cost_scenario(
-                books,
-                trades,
-                cost_bps=float(cost),
-                start_ms=start_ms,
-                end_ms=end_ms,
-                initial_nav=initial_nav,
-                amount_step=amount_step,
-                price_tick=price_tick,
-                minimum_order_notional=minimum_order_notional,
-            )
-            scenarios[f"{int(cost)}_bps"] = {
-                "NetPF": result.net_pf,
-                "MaxDD_pct": result.max_dd_pct,
-                "Completed_Cycles": result.completed_cycles,
-                "positive_cycles": result.positive_cycles,
-                "negative_cycles": result.negative_cycles,
-                "net_pnl_usdt": result.net_pnl,
-                "stable_folds": result.stable_folds,
-                "folds": result.folds,
-                "incomplete_final_inventory_btc": result.incomplete_inventory,
-                "final_nav_usdt": result.final_nav,
-                "gates": result.gate_results,
-                "verdict": result.verdict,
-            }
-        all_pass = all(
-            item["verdict"] == "PASS_SCREENING_GATES" for item in scenarios.values()
-        )
-        return {
-            "schema_version": "alix.nobitex.rnda.maker_simulation.v1",
-            "status": "ANALYZED",
-            "trial_id": config["trial_id"],
-            "dataset_sha256": (dataset_dir / "dataset_manifest.sha256")
-            .read_text()
-            .split()[0],
-            "trade_side_mapping": mapping,
-            "initial_nav_usdt_normalization": str(initial_nav),
-            "market_metadata": market_metadata,
-            "scenario_costs_are_all_in_round_trip_bps": True,
-            "calibration_fraction_chronological": 0.20,
-            "evaluation_folds": 4,
-            "scenarios": scenarios,
-            "overall_verdict": "SCREENING_GATES_PASS" if all_pass else "NO_GO",
-            "Champion": None,
-            "order_permission": False,
-            "trading_authorization": "NO-GO",
-            "paper_orders": False,
-            "real_orders": False,
-            "private_api_calls": 0,
-            "holdout_access": False,
-            "posthack_access": False,
-        }
     except (
         AttributeError,
         DataBlocked,
@@ -781,7 +1005,7 @@ def run_from_dataset(
         ValueError,
         json.JSONDecodeError,
     ) as exc:
-        return _blocked_report(str(exc))
+        return _qualify_blocked_report(str(exc), mapping, proxy_only)
 
 
 def main() -> int:

@@ -52,11 +52,7 @@ def ensure_capture_manifest(root: Path, duration_minutes: int) -> dict[str, Any]
     )
 
 
-def finalize(
-    root: Path, segment_number: int, expected_sha: str, soak_id: str
-) -> dict[str, Any]:
-    root.mkdir(parents=True, exist_ok=True)
-    manifest = ensure_capture_manifest(root, 110)
+def _identity_reasons(manifest: dict[str, Any], expected_sha: str) -> list[str]:
     reasons: list[str] = []
     if manifest.get("market") != "BTCUSDT":
         reasons.append("MARKET_NOT_BTCUSDT")
@@ -66,6 +62,11 @@ def finalize(
         reasons.append("WORKFLOW_RUN_ID_MISMATCH")
     if manifest.get("requested_duration_minutes") != 110:
         reasons.append("REQUESTED_DURATION_NOT_110_MINUTES")
+    return reasons
+
+
+def _safety_reasons(manifest: dict[str, Any]) -> list[str]:
+    reasons: list[str] = []
     if manifest.get("authorization_header_sent") is not False:
         reasons.append("AUTHORIZATION_HEADER_WAS_SENT")
     if manifest.get("websocket_connection_token_sent") is not False:
@@ -90,33 +91,36 @@ def finalize(
         reasons.append("REST_TRADE_SEED_NOT_EMPTY")
     if manifest.get("rest_trade_seed_skipped_by_policy") is not True:
         reasons.append("REST_TRADE_SEED_POLICY_NOT_APPLIED")
-    market_metadata = manifest.get("market_metadata")
-    if not isinstance(market_metadata, dict):
-        reasons.append("PUBLIC_MARKET_PRECISION_METADATA_MISSING")
-    elif (
-        market_metadata.get("symbol") != "BTCUSDT"
-        or market_metadata.get("endpoint") != "/v2/options"
-        or any(
-            not market_metadata.get(key)
-            for key in (
-                "amount_step",
-                "price_tick",
-                "minimum_order_notional_usdt",
-            )
-        )
-    ):
-        reasons.append("PUBLIC_MARKET_PRECISION_METADATA_INVALID")
+    return reasons
 
+
+def _market_metadata_reasons(manifest: dict[str, Any]) -> list[str]:
+    metadata = manifest.get("market_metadata")
+    if not isinstance(metadata, dict):
+        return ["PUBLIC_MARKET_PRECISION_METADATA_MISSING"]
+    required_fields = ("amount_step", "price_tick", "minimum_order_notional_usdt")
+    valid = (
+        metadata.get("symbol") == "BTCUSDT"
+        and metadata.get("endpoint") == "/v2/options"
+        and all(metadata.get(key) for key in required_fields)
+    )
+    return [] if valid else ["PUBLIC_MARKET_PRECISION_METADATA_INVALID"]
+
+
+def _capture_duration(manifest: dict[str, Any]) -> tuple[float, list[str]]:
     try:
         started = parse_utc(str(manifest["started_at_utc"]))
         finished = parse_utc(str(manifest["finished_at_utc"]))
-        duration_seconds = (finished - started).total_seconds()
-        if not 6600 <= duration_seconds <= 6660:
-            reasons.append("CAPTURE_DURATION_OUTSIDE_110_TO_111_MINUTES")
+        duration = (finished - started).total_seconds()
     except (KeyError, TypeError, ValueError):
-        duration_seconds = 0.0
-        reasons.append("CAPTURE_TIME_RANGE_INVALID")
+        return 0.0, ["CAPTURE_TIME_RANGE_INVALID"]
+    if not 6600 <= duration <= 6660:
+        return duration, ["CAPTURE_DURATION_OUTSIDE_110_TO_111_MINUTES"]
+    return duration, []
 
+
+def _record_quality_reasons(manifest: dict[str, Any]) -> list[str]:
+    reasons: list[str] = []
     counts = manifest.get("record_counts", {})
     if not isinstance(counts, dict) or counts.get("orderbook", 0) <= 0:
         reasons.append("ORDERBOOK_RECORDS_MISSING")
@@ -130,35 +134,53 @@ def finalize(
         reasons.append("CAPTURE_ERRORS_PRESENT")
     if manifest.get("reconnect_attempts", 0) != 0:
         reasons.append("WEBSOCKET_RECONNECT_OCCURRED")
+    return reasons
 
-    book_path = root / "orderbook.csv"
-    trade_path = root / "trades.csv"
-    book_rows = read_rows(book_path) if book_path.exists() else []
-    trade_rows = read_rows(trade_path) if trade_path.exists() else []
-    if any(
+
+def _offset_reasons(
+    book_rows: list[dict[str, str]], trade_rows: list[dict[str, str]]
+) -> list[str]:
+    reasons: list[str] = []
+    book_offset_missing = any(
         row.get("source") == "websocket" and not row.get("offset") for row in book_rows
-    ):
-        reasons.append("ORDERBOOK_PUBLISHER_OFFSET_MISSING")
-    if any(
+    )
+    trade_offset_invalid = any(
         row.get("source") != "websocket" or not row.get("offset") for row in trade_rows
-    ):
+    )
+    if book_offset_missing:
+        reasons.append("ORDERBOOK_PUBLISHER_OFFSET_MISSING")
+    if trade_offset_invalid:
         reasons.append("TRADE_NOT_PUBLIC_WEBSOCKET_WITH_OFFSET")
+    return reasons
 
+
+def _inter_segment_gap_reasons(
+    manifest: dict[str, Any], segment_number: int
+) -> list[str]:
     previous_finished = os.environ.get(
         "ALIX_PREVIOUS_CAPTURE_FINISHED_AT_UTC", ""
     ).strip()
+    if not previous_finished:
+        return [] if segment_number == 1 else ["PREVIOUS_SEGMENT_FINISH_MISSING"]
     coverage = manifest.get("coverage_segment", {})
     actual_gap = (
         coverage.get("actual_inter_segment_gap") if isinstance(coverage, dict) else None
     )
-    if previous_finished:
-        if not isinstance(actual_gap, dict) or actual_gap.get("status") != "MEASURED":
-            reasons.append("INTER_SEGMENT_GAP_NOT_MEASURED")
-        elif float(actual_gap.get("duration_seconds", 0.0)) < 600.0:
-            reasons.append("INTER_SEGMENT_GAP_BELOW_10_MINUTES")
-    elif segment_number != 1:
-        reasons.append("PREVIOUS_SEGMENT_FINISH_MISSING")
+    if not isinstance(actual_gap, dict) or actual_gap.get("status") != "MEASURED":
+        return ["INTER_SEGMENT_GAP_NOT_MEASURED"]
+    if float(actual_gap.get("duration_seconds", 0.0)) < 600.0:
+        return ["INTER_SEGMENT_GAP_BELOW_10_MINUTES"]
+    return []
 
+
+def _write_capture_manifest(
+    root: Path,
+    manifest: dict[str, Any],
+    reasons: list[str],
+    duration: float,
+    segment_number: int,
+    soak_id: str,
+) -> None:
     manifest.update(
         {
             "trial_id": "NOBITEX-RNDA-L2-MAKER-01",
@@ -167,22 +189,36 @@ def finalize(
             "expected_segment_count": 84,
             "segment_accepted": not reasons,
             "segment_rejection_reasons": reasons,
-            "segment_duration_seconds": round(duration_seconds, 3),
+            "segment_duration_seconds": round(duration, 3),
         }
     )
-    manifest_path = root / "manifest.json"
-    raw_manifest = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
-    manifest_path.write_bytes(raw_manifest)
-    manifest_digest = hashlib.sha256(raw_manifest).hexdigest()
+    raw = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+    (root / "manifest.json").write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
     (root / "manifest.sha256").write_text(
-        f"{manifest_digest}  manifest.json\n", encoding="utf-8"
+        f"{digest}  manifest.json\n", encoding="utf-8"
     )
 
+
+def _segment_file_inventory(root: Path) -> dict[str, dict[str, Any]]:
     files: dict[str, dict[str, Any]] = {}
     for name in ("orderbook.csv", "trades.csv", "gaps.csv", "manifest.json"):
         path = root / name
         files[name] = {"sha256": sha256(path), "bytes": path.stat().st_size}
-    segment_manifest: dict[str, Any] = {
+    return files
+
+
+def _build_segment_manifest(
+    manifest: dict[str, Any],
+    root: Path,
+    segment_number: int,
+    expected_sha: str,
+    soak_id: str,
+    reasons: list[str],
+    duration: float,
+    actual_gap: object,
+) -> dict[str, Any]:
+    return {
         "schema_version": "alix.nobitex.rnda.segment.v1",
         "trial_id": "NOBITEX-RNDA-L2-MAKER-01",
         "soak_id": soak_id,
@@ -192,35 +228,76 @@ def finalize(
         "market": "BTCUSDT",
         "started_at_utc": manifest.get("started_at_utc"),
         "finished_at_utc": manifest.get("finished_at_utc"),
-        "duration_seconds": round(duration_seconds, 3),
+        "duration_seconds": round(duration, 3),
         "segment_accepted": not reasons,
         "rejection_reasons": reasons,
         "inter_segment_gap": actual_gap or {"status": "FIRST_SEGMENT"},
-        "record_counts": counts,
-        "market_metadata": market_metadata,
-        "files": files,
+        "record_counts": manifest.get("record_counts", {}),
+        "market_metadata": manifest.get("market_metadata"),
+        "files": _segment_file_inventory(root),
     }
-    segment_path = root / "segment_manifest.json"
-    segment_raw = (
-        json.dumps(segment_manifest, indent=2, sort_keys=True) + "\n"
-    ).encode()
-    segment_path.write_bytes(segment_raw)
-    (root / "segment_manifest.sha256").write_text(
-        f"{hashlib.sha256(segment_raw).hexdigest()}  segment_manifest.json\n",
-        encoding="utf-8",
+
+
+def _write_segment_manifest(root: Path, record: dict[str, Any]) -> None:
+    raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode()
+    path = root / "segment_manifest.json"
+    path.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    path.with_name("segment_manifest.sha256").write_text(
+        f"{digest}  segment_manifest.json\n", encoding="utf-8"
     )
-    output_path = (
-        Path(os.environ["GITHUB_OUTPUT"]) if os.environ.get("GITHUB_OUTPUT") else None
+
+
+def _write_github_outputs(manifest: dict[str, Any], reasons: list[str]) -> None:
+    output_value = os.environ.get("GITHUB_OUTPUT")
+    if not output_value:
+        return
+    output_path = Path(output_value)
+    with output_path.open("a", encoding="utf-8") as handle:
+        handle.write(f"capture_started_at={manifest.get('started_at_utc', '')}\n")
+        finished_at = manifest.get(
+            "finished_at_utc", datetime.now(timezone.utc).isoformat()
+        )
+        handle.write(f"capture_finished_at={finished_at}\n")
+        handle.write(f"segment_accepted={str(not reasons).lower()}\n")
+
+
+def finalize(
+    root: Path, segment_number: int, expected_sha: str, soak_id: str
+) -> dict[str, Any]:
+    root.mkdir(parents=True, exist_ok=True)
+    manifest = ensure_capture_manifest(root, 110)
+    reasons: list[str] = []
+    reasons.extend(_identity_reasons(manifest, expected_sha))
+    reasons.extend(_safety_reasons(manifest))
+    reasons.extend(_market_metadata_reasons(manifest))
+    duration, duration_reasons = _capture_duration(manifest)
+    reasons.extend(duration_reasons)
+    reasons.extend(_record_quality_reasons(manifest))
+    book_path = root / "orderbook.csv"
+    trade_path = root / "trades.csv"
+    book_rows = read_rows(book_path) if book_path.exists() else []
+    trade_rows = read_rows(trade_path) if trade_path.exists() else []
+    reasons.extend(_offset_reasons(book_rows, trade_rows))
+    reasons.extend(_inter_segment_gap_reasons(manifest, segment_number))
+    _write_capture_manifest(root, manifest, reasons, duration, segment_number, soak_id)
+    coverage = manifest.get("coverage_segment", {})
+    actual_gap = (
+        coverage.get("actual_inter_segment_gap") if isinstance(coverage, dict) else None
     )
-    if output_path:
-        with output_path.open("a", encoding="utf-8") as handle:
-            handle.write(f"capture_started_at={manifest.get('started_at_utc', '')}\n")
-            finished_at = manifest.get(
-                "finished_at_utc", datetime.now(timezone.utc).isoformat()
-            )
-            handle.write(f"capture_finished_at={finished_at}\n")
-            handle.write(f"segment_accepted={str(not reasons).lower()}\n")
-    return segment_manifest
+    record = _build_segment_manifest(
+        manifest,
+        root,
+        segment_number,
+        expected_sha,
+        soak_id,
+        reasons,
+        duration,
+        actual_gap,
+    )
+    _write_segment_manifest(root, record)
+    _write_github_outputs(manifest, reasons)
+    return record
 
 
 def main() -> int:

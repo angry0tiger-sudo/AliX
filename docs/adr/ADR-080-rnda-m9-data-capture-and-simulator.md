@@ -1,7 +1,7 @@
 # ADR-080: M9 RND-A public capture and fail-closed maker simulator
 
 **Date:** 2026-11-29  
-**Status:** CAPTURE_IN_PROGRESS / ECONOMIC_EVALUATION_BLOCKED  
+**Status:** CAPTURE_IN_PROGRESS / PROXY_ONLY_DIAGNOSTICS / ECONOMIC_EVALUATION_BLOCKED_BY_NAV  
 **Branch:** \`research/nobitex-hf-strategy\`  
 **Trial ID:** \`NOBITEX-RNDA-L2-MAKER-01\`  
 **Supersedes:** none; this record implements, but does not alter, ADR-079.
@@ -10,22 +10,23 @@
 
 The owner approved execution of M9 engineering for the locked RND-A candidate. This ADR records the capture infrastructure, the deterministic offline queue simulator, and the blockers that prevent an economic evaluation from being run.
 
-The 84-segment public-data workflow was committed and dispatched:
+The 84-segment public-data workflow is configured as a strictly sequential GitHub Actions run. The earlier dispatch and the latest retry are recorded separately:
 
-- Workflow: [AliX RND-A 84-Segment Nobitex BTCUSDT Public Capture](https://github.com/angry0tiger-sudo/AliX/actions/runs/46300776984)
-- Run ID: \`46300776984\`, run number \`1\`
-- Source commit: \`a689fafd740c76fc13ec8cb0fc8634262ec78cca\`
-- Standard CI for the same commit: [run #2777](https://github.com/angry0tiger-sudo/AliX/actions/runs/46300776663)
-- At the time of this record, M9 preflight's mock tests and Python compilation had passed; preflight was awaiting the exact-commit Standard CI result. Capture segment artifacts were not yet complete and no dataset was accepted.
+- Earlier workflow run: [run #1](https://github.com/angry0tiger-sudo/AliX/actions/runs/46300776984), source commit `a689fafd740c76fc13ec8cb0fc8634262ec78cca`.
+- Latest pre-handoff retry: [run #12](https://github.com/angry0tiger-sudo/AliX/actions/runs/46301860157), source commit `b8764e854dff5181374aa65efed46945fe06aed2`.
+- Standard CI for the latest retry: [run #2789](https://github.com/angry0tiger-sudo/AliX/actions/runs/46301860001), which failed at Ruff formatting. Ruff lint passed; the strict type-check step was skipped because the preceding format step failed.
+- Latest retry passed M9 mock tests and Python compilation, then failed its exact-SHA CI wait. Every segment job was skipped; it produced no segment artifacts and no accepted dataset.
+- This revision fixes the single formatting defect. Its commit message carries `[M9-START-CAPTURE]` so the configured push trigger starts one new capture attempt only after the exact-SHA Standard CI preflight succeeds.
 
-## Trade-side semantics: UNVERIFIED
+## Trade-side semantics: PROXY_ONLY, NOT VERIFIED
 
-Official Nobitex public WebSocket and REST market-data references expose \`type=buy/sell\`, but do not explicitly define the field as the taker/aggressor side. The sample value and enumerated values do not establish which participant initiated a matched trade.
+Official Nobitex public WebSocket and REST market-data references expose `type=buy/sell`, but do not explicitly define the field as the taker/aggressor side. The sample value and enumerated values do not establish which participant initiated a matched trade.
 
-The pinned verifier \`config/research/nobitex_trade_side_verification.json\` therefore remains \`UNVERIFIED\`, with a null mapping. The simulator rejects this state before reading trades or calculating metrics. It contains no heuristic or future-price inference to derive aggressor side.
+Following the Owner's 2026-11-29 directive, the implementation now uses the explicit provisional mapping `buy -> BUY_AGGRESSOR` and `sell -> SELL_AGGRESSOR` **only as a diagnostic proxy**. The pinned file `config/research/nobitex_trade_side_verification.json` records `status=PROXY_ONLY`, retains `type_to_aggressor=null`, and stores the assumption separately under `proxy_type_to_aggressor`. The inverse mapping remains plausible; the official semantics are not verified.
 
-A future status change requires an authoritative explicit definition, an evidence URL and excerpt, a verified mapping, and a separately reviewed hash-pinned verifier update. Data collection does not imply that this gate has passed.
+The simulator accepts this proxy only through a separate, explicit diagnostic path. Every resulting report is labeled `PROXY_ONLY_DIAGNOSTIC`, records `trade_side_semantics_verified=false`, is marked ineligible for ADR-079 confirmatory gates, and forces the overall verdict to `PROXY_ONLY_DIAGNOSTIC_NO_GO` regardless of the raw numerical screening gates. The strict `load_verified_trade_mapping` path still rejects the proxy. No future-price inference is permitted.
 
+A future status change to `VERIFIED` still requires an authoritative explicit definition, an evidence URL and excerpt, a verified mapping, and a separately reviewed hash-pinned verifier update. Data collection does not imply that this gate has passed.
 ## Capture workflow
 
 The parent workflow contains 84 strictly sequential reusable segment jobs. Each segment:
@@ -57,7 +58,7 @@ The offline-only \`scripts/simulate_maker_fills.py\` implements the ADR-079 queu
 - incomplete final inventory is not a completed cycle;
 - public amount/price precision and minimum notional are applied when quoting.
 
-The simulator is a deterministic file replay. It contains no exchange connection, order submission, paper-order module, or live execution path. It validates dataset and source hashes before evaluation.
+The simulator is a deterministic file replay. It contains no exchange connection, order submission, paper-order module, or live execution path. It validates dataset and source hashes before evaluation. If the trade-side mapping is `PROXY_ONLY`, it may produce diagnostic numbers only; those numbers are categorically ineligible for ADR-079 confirmatory gate passage and can never authorize promotion.
 
 ## Additional preregistration gap: initial NAV absent
 
@@ -67,7 +68,7 @@ The implementation deliberately has no invented default or command-line override
 
 ## Current disposition
 
-No economic replay has been run. No 50 bps or 90 bps performance metrics are available:
+No accepted 84-segment dataset exists as of this revision, so no market replay has been run. The diagnostic proxy is configured but is not source-verified. A separate, independent blocker remains: the preregistered configuration still has no `initial_nav_usdt` value. No 50 bps or 90 bps performance metrics are available:
 
 | Metric | 50 bps | 90 bps |
 |---|---:|---:|
@@ -77,6 +78,14 @@ No economic replay has been run. No 50 bps or 90 bps performance metrics are ava
 | Economic gate verdict | \`DATA_BLOCKED\` | \`DATA_BLOCKED\` |
 
 These nulls mean **not evaluated**, not zero and not a measured loss. No ADR-079 economic gate can be judged from capture-workflow validation or synthetic unit tests.
+
+## CI remediation and data collection status
+
+The latest confirmed Standard CI failure was not a Mypy failure: Ruff lint passed, and Ruff format identified exactly one formatting-only difference in `scripts/simulate_maker_fills.py`. Strict typing and subsequent quality jobs were skipped by CI dependency ordering. This revision applies Ruff's exact formatting without changing any quality configuration or thresholds. M9 unit tests and bytecode compilation had passed in the failed capture attempt before its exact-commit CI wait.
+
+The revised commit is intended to trigger one new 84-segment workflow run on this research branch. It does not rerun or mutate an older artifact, and the parent workflow still checks that Standard CI is successful on the exact source SHA before segment 1 can start. A full 84-segment collection requires approximately 167 hours 50 minutes of elapsed wall-clock time; the 72-hour requirement is accepted active observation time, not a short single CI job.
+
+The absent initial NAV is intentionally left unresolved. No default, CLI override, or inferred account balance has been introduced. Therefore, even after a valid capture and diagnostic proxy replay, canonical ADR-079 economic acceptance remains unavailable until a separately approved, hash-pinned preregistration amendment supplies the NAV.
 
 ## Safety and governance
 
