@@ -372,28 +372,39 @@ def _window_is_contiguous(
     )
 
 
-def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
-    pnl = [item.net_bps for item in trades]
-    profit = sum(value for value in pnl if value > 0.0)
-    loss = -sum(value for value in pnl if value < 0.0)
-    if not trades:
-        net_pf, pf_status = None, "UNDEFINED_NO_TRADES"
-    elif loss > 0.0:
-        net_pf, pf_status = profit / loss, "FINITE"
-    elif profit > 0.0:
-        net_pf, pf_status = None, "INFINITE_NO_LOSSES"
-    else:
-        net_pf, pf_status = None, "UNDEFINED_ZERO_PNL"
+def _profit_factor(
+    trade_count: int, profit: float, loss: float
+) -> tuple[float | None, str]:
+    if trade_count == 0:
+        return None, "UNDEFINED_NO_TRADES"
+    if loss > 0.0:
+        return profit / loss, "FINITE"
+    if profit > 0.0:
+        return None, "INFINITE_NO_LOSSES"
+    return None, "UNDEFINED_ZERO_PNL"
+
+
+def _compound_equity(pnl: Sequence[float]) -> tuple[float, float]:
     equity, peak, max_dd = 1.0, 1.0, 0.0
     for value in pnl:
         equity *= 1.0 + value / 10_000.0
         peak = max(peak, equity)
         if peak > 0.0:
-            max_dd = max(max_dd, (peak - equity) / peak * 100.0)
-    passed = (net_pf is not None and net_pf > NET_PF_THRESHOLD) or (
+            drawdown = (peak - equity) / peak * 100.0
+            max_dd = max(max_dd, drawdown)
+    return equity, max_dd
+
+
+def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
+    pnl = [item.net_bps for item in trades]
+    profit = sum(value for value in pnl if value > 0.0)
+    loss = -sum(value for value in pnl if value < 0.0)
+    net_pf, pf_status = _profit_factor(len(trades), profit, loss)
+    equity, max_dd = _compound_equity(pnl)
+    wins = sum(value > 0.0 for value in pnl)
+    passes = (net_pf is not None and net_pf > NET_PF_THRESHOLD) or (
         pf_status == "INFINITE_NO_LOSSES" and profit > 0.0
     )
-    wins = sum(value > 0.0 for value in pnl)
     return {
         "trades": len(trades),
         "wins": wins,
@@ -404,12 +415,11 @@ def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
         "net_pf": net_pf,
         "net_pf_status": pf_status,
         "net_pf_threshold": NET_PF_THRESHOLD,
-        "passes_net_pf_threshold": passed,
+        "passes_net_pf_threshold": passes,
         "net_return_bps": sum(pnl),
         "net_return_pct_compounded": (equity - 1.0) * 100.0,
         "max_drawdown_pct": max_dd,
     }
-
 
 def _simulate(
     bars: Sequence[MinuteBar],
@@ -618,39 +628,48 @@ def _build_adr(report: dict[str, Any]) -> str:
 """
 
 
-def run_backtest(
-    archive_path: Path,
-    summary_path: Path,
-    output_dir: Path,
-    expected_sha256: str = EXPECTED_ARCHIVE_SHA256,
-) -> dict[str, Any]:
-    manifest, windows, book_rows, gap_rows = _load_dataset(
-        archive_path, summary_path, expected_sha256
-    )
-    bars, partial_bars = _build_minute_bars(book_rows, windows)
+def _calibration_thresholds(
+    bars: Sequence[MinuteBar],
+) -> tuple[int, dict[str, dict[float, float]]]:
     calibration_count = max(30, math.floor(len(bars) * CALIBRATION_FRACTION))
     if calibration_count >= len(bars) - 1:
         raise BacktestInputError("INSUFFICIENT_CHRONOLOGICAL_EVALUATION_BARS")
     calibration = bars[:calibration_count]
-    evaluation = bars[calibration_count:]
     thresholds = {
         feature: {
             percentile: _nearest_rank_quantile(
-                [_feature(bar, feature) for bar in calibration], percentile
+                [_feature(bar, feature) for bar in calibration],
+                percentile,
             )
             for percentile in PERCENTILES
         }
         for feature in FEATURES
     }
-    bars_by_segment: dict[int, dict[int, MinuteBar]] = {
+    return calibration_count, thresholds
+
+
+def _index_bars_by_segment(
+    bars: Sequence[MinuteBar], windows: Sequence[SegmentWindow]
+) -> dict[int, dict[int, MinuteBar]]:
+    result: dict[int, dict[int, MinuteBar]] = {
         window.number: {} for window in windows
     }
     for bar in bars:
-        bars_by_segment[bar.segment][bar.minute_ms] = bar
-    gaps_by_segment = _gaps_by_segment(gap_rows, windows)
+        result[bar.segment][bar.minute_ms] = bar
+    return result
+
+
+def _evaluate_strategy_grid(
+    bars: Sequence[MinuteBar],
+    calibration_count: int,
+    thresholds: dict[str, dict[float, float]],
+    bars_by_segment: dict[int, dict[int, MinuteBar]],
+    gaps_by_segment: dict[int, list[tuple[int, int]]],
+) -> list[dict[str, Any]]:
     strategies: list[dict[str, Any]] = []
     for feature in FEATURES:
         for percentile in PERCENTILES:
+            threshold = thresholds[feature][percentile]
             for hold in HOLD_MINUTES:
                 for cost in ROUND_TRIP_COSTS_BPS:
                     strategies.append(
@@ -658,7 +677,7 @@ def run_backtest(
                             bars,
                             calibration_count,
                             feature,
-                            thresholds[feature][percentile],
+                            threshold,
                             percentile,
                             hold,
                             cost,
@@ -666,10 +685,58 @@ def run_backtest(
                             gaps_by_segment,
                         )
                     )
+    return strategies
+
+
+def _dataset_metadata(
+    manifest: dict[str, Any],
+    summary: dict[str, Any],
+    windows: Sequence[SegmentWindow],
+    book_rows: Sequence[dict[str, str]],
+    bars: Sequence[MinuteBar],
+    partial_bars: int,
+    expected_sha256: str,
+) -> dict[str, Any]:
+    coverage = manifest.get("coverage", {})
+    return {
+        "soak_id": manifest["soak_id"],
+        "capture_source_commit": manifest["code_commit_sha"],
+        "aggregate_workflow_run_id": summary.get(
+            "workflow_run_id", "46262355183"
+        ),
+        "aggregate_artifact_name": (
+            "alix-m8-2-btcusdt-46123643705-aggregate-analysis"
+        ),
+        "analysis_archive_sha256": expected_sha256,
+        "segment_count": len(windows),
+        "orderbook_records": len(book_rows),
+        "actual_capture_minutes": round(
+            float(manifest.get("total_actual_capture_seconds", 0.0)) / 60.0,
+            3,
+        ),
+        "inter_segment_gap_count": int(
+            coverage.get("inter_segment_gap_count", 0)
+        ),
+        "one_minute_candles": len(bars),
+        "partial_minute_candles_excluded": partial_bars,
+    }
+
+
+def _build_report(
+    manifest: dict[str, Any],
+    summary: dict[str, Any],
+    windows: Sequence[SegmentWindow],
+    book_rows: Sequence[dict[str, str]],
+    bars: Sequence[MinuteBar],
+    partial_bars: int,
+    calibration_count: int,
+    thresholds: dict[str, dict[float, float]],
+    strategies: list[dict[str, Any]],
+    expected_sha256: str,
+) -> dict[str, Any]:
     best = _best_by_cost(strategies)
     passed = any(item["passes_net_pf_threshold"] for item in strategies)
-    summary = _json_object(summary_path.read_bytes(), "AGGREGATE_SUMMARY")
-    report: dict[str, Any] = {
+    return {
         "schema_version": "alix.m8_3.economic_backtest.v1",
         "status": "COMPLETED",
         "verdict": "PASS_FIRST_ECONOMIC_EDGE" if passed else "NO_GO_NO_ECONOMIC_EDGE",
@@ -677,25 +744,15 @@ def run_backtest(
             f"At least one configuration must have NetPF > {NET_PF_THRESHOLD:.2f} "
             "at 50 or 90 bps round-trip cost."
         ),
-        "dataset": {
-            "soak_id": manifest["soak_id"],
-            "capture_source_commit": manifest["code_commit_sha"],
-            "aggregate_workflow_run_id": summary.get("workflow_run_id", "46262355183"),
-            "aggregate_artifact_name": (
-                "alix-m8-2-btcusdt-46123643705-aggregate-analysis"
-            ),
-            "analysis_archive_sha256": expected_sha256,
-            "segment_count": len(windows),
-            "orderbook_records": len(book_rows),
-            "actual_capture_minutes": round(
-                float(manifest.get("total_actual_capture_seconds", 0.0)) / 60.0, 3
-            ),
-            "inter_segment_gap_count": int(
-                manifest.get("coverage", {}).get("inter_segment_gap_count", 0)
-            ),
-            "one_minute_candles": len(bars),
-            "partial_minute_candles_excluded": partial_bars,
-        },
+        "dataset": _dataset_metadata(
+            manifest,
+            summary,
+            windows,
+            book_rows,
+            bars,
+            partial_bars,
+            expected_sha256,
+        ),
         "candle_definition": {
             "interval": "1 minute UTC epoch buckets",
             "price": "best bid/ask midpoint",
@@ -706,7 +763,7 @@ def run_backtest(
         "calibration": {
             "chronological_fraction": CALIBRATION_FRACTION,
             "calibration_candles": calibration_count,
-            "evaluation_candles": len(evaluation),
+            "evaluation_candles": len(bars) - calibration_count,
             "percentile_method": "nearest rank: sorted_values[ceil(p*N)-1]",
             "thresholds": {
                 feature: {
@@ -740,13 +797,56 @@ def run_backtest(
             "trading_authorization": "NO-GO",
         },
     }
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "m8_3_backtest_report.json").write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-    (output_dir / "ADR-078.md").write_text(_build_adr(report), encoding="utf-8")
-    return report
 
+
+def _write_backtest_outputs(
+    report: dict[str, Any], output_dir: Path
+) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path = output_dir / "m8_3_backtest_report.json"
+    report_path.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    adr_path = output_dir / "ADR-078.md"
+    adr_path.write_text(_build_adr(report), encoding="utf-8")
+
+
+def run_backtest(
+    archive_path: Path,
+    summary_path: Path,
+    output_dir: Path,
+    expected_sha256: str = EXPECTED_ARCHIVE_SHA256,
+) -> dict[str, Any]:
+    manifest, windows, book_rows, gap_rows = _load_dataset(
+        archive_path, summary_path, expected_sha256
+    )
+    bars, partial_bars = _build_minute_bars(book_rows, windows)
+    calibration_count, thresholds = _calibration_thresholds(bars)
+    bars_by_segment = _index_bars_by_segment(bars, windows)
+    gaps_by_segment = _gaps_by_segment(gap_rows, windows)
+    strategies = _evaluate_strategy_grid(
+        bars,
+        calibration_count,
+        thresholds,
+        bars_by_segment,
+        gaps_by_segment,
+    )
+    summary = _json_object(summary_path.read_bytes(), "AGGREGATE_SUMMARY")
+    report = _build_report(
+        manifest,
+        summary,
+        windows,
+        book_rows,
+        bars,
+        partial_bars,
+        calibration_count,
+        thresholds,
+        strategies,
+        expected_sha256,
+    )
+    _write_backtest_outputs(report, output_dir)
+    return report
 
 def main() -> int:
     parser = argparse.ArgumentParser(
