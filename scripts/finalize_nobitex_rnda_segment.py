@@ -1,4 +1,5 @@
 """Pin and qualify one immutable RND-A capture segment."""
+
 from __future__ import annotations
 
 import argparse
@@ -131,13 +132,11 @@ def finalize(
     book_rows = read_rows(book_path) if book_path.exists() else []
     trade_rows = read_rows(trade_path) if trade_path.exists() else []
     if any(
-        row.get("source") == "websocket" and not row.get("offset")
-        for row in book_rows
+        row.get("source") == "websocket" and not row.get("offset") for row in book_rows
     ):
         reasons.append("ORDERBOOK_PUBLISHER_OFFSET_MISSING")
     if any(
-        row.get("source") != "websocket" or not row.get("offset")
-        for row in trade_rows
+        row.get("source") != "websocket" or not row.get("offset") for row in trade_rows
     ):
         reasons.append("TRADE_NOT_PUBLIC_WEBSOCKET_WITH_OFFSET")
 
@@ -146,9 +145,7 @@ def finalize(
     ).strip()
     coverage = manifest.get("coverage_segment", {})
     actual_gap = (
-        coverage.get("actual_inter_segment_gap")
-        if isinstance(coverage, dict)
-        else None
+        coverage.get("actual_inter_segment_gap") if isinstance(coverage, dict) else None
     )
     if previous_finished:
         if not isinstance(actual_gap, dict) or actual_gap.get("status") != "MEASURED":
@@ -158,15 +155,17 @@ def finalize(
     elif segment_number != 1:
         reasons.append("PREVIOUS_SEGMENT_FINISH_MISSING")
 
-    manifest.update({
-        "trial_id": "NOBITEX-RNDA-L2-MAKER-01",
-        "soak_id": soak_id,
-        "segment_number": segment_number,
-        "expected_segment_count": 84,
-        "segment_accepted": not reasons,
-        "segment_rejection_reasons": reasons,
-        "segment_duration_seconds": round(duration_seconds, 3),
-    })
+    manifest.update(
+        {
+            "trial_id": "NOBITEX-RNDA-L2-MAKER-01",
+            "soak_id": soak_id,
+            "segment_number": segment_number,
+            "expected_segment_count": 84,
+            "segment_accepted": not reasons,
+            "segment_rejection_reasons": reasons,
+            "segment_duration_seconds": round(duration_seconds, 3),
+        }
+    )
     manifest_path = root / "manifest.json"
     raw_manifest = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
     manifest_path.write_bytes(raw_manifest)
@@ -206,7 +205,9 @@ def finalize(
         f"{hashlib.sha256(segment_raw).hexdigest()}  segment_manifest.json\n",
         encoding="utf-8",
     )
-    output_path = Path(os.environ["GITHUB_OUTPUT"]) if os.environ.get("GITHUB_OUTPUT") else None
+    output_path = (
+        Path(os.environ["GITHUB_OUTPUT"]) if os.environ.get("GITHUB_OUTPUT") else None
+    )
     if output_path:
         with output_path.open("a", encoding="utf-8") as handle:
             handle.write(f"capture_started_at={manifest.get('started_at_utc', '')}\n")
