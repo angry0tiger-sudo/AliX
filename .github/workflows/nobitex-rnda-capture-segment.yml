@@ -1,0 +1,134 @@
+name: RND-A Reusable 110-Minute Public BTCUSDT Segment
+
+on:
+  workflow_call:
+    inputs:
+      segment_number:
+        required: true
+        type: number
+      soak_id:
+        required: true
+        type: string
+      expected_code_sha:
+        required: true
+        type: string
+      previous_finished_at:
+        required: false
+        default: ""
+        type: string
+      wait_before_capture:
+        required: true
+        type: boolean
+    outputs:
+      capture_started_at:
+        value: \${{ jobs.capture.outputs.capture_started_at }}
+      capture_finished_at:
+        value: \${{ jobs.capture.outputs.capture_finished_at }}
+      segment_accepted:
+        value: \${{ jobs.capture.outputs.segment_accepted }}
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    permissions:
+      contents: read
+    outputs:
+      capture_started_at: \${{ steps.finalize.outputs.capture_started_at }}
+      capture_finished_at: \${{ steps.finalize.outputs.capture_finished_at }}
+      segment_accepted: \${{ steps.finalize.outputs.segment_accepted }}
+    env:
+      PYTHONUNBUFFERED: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      ALIX_MARKET: "BTCUSDT"
+      ALIX_DISABLE_REST_TRADE_SEED: "true"
+      ALIX_CAPTURE_SEGMENT_INTERVAL_MINUTES: "120"
+      ALIX_PREVIOUS_CAPTURE_FINISHED_AT_UTC: \${{ inputs.previous_finished_at }}
+      CAPTURE_DURATION_MINUTES: "110"
+      RUN_NUMBER: \${{ inputs.segment_number }}
+      SOAK_ID: \${{ inputs.soak_id }}
+      EXPECTED_CODE_SHA: \${{ inputs.expected_code_sha }}
+    steps:
+      - name: Checkout exact immutable capture source commit
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ inputs.expected_code_sha }}
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned public-data capture dependencies
+        run: |
+          python -m pip install pip==25.2
+          python -m pip install websocket-client==1.9.2 httpx==0.28.1
+
+      - name: Validate immutable segment parameters
+        run: |
+          python - <<'PY'
+          import os
+          assert 1 <= int(os.environ["RUN_NUMBER"]) <= 84
+          assert os.environ["CAPTURE_DURATION_MINUTES"] == "110"
+          assert os.environ["ALIX_MARKET"] == "BTCUSDT"
+          assert os.environ["ALIX_DISABLE_REST_TRADE_SEED"] == "true"
+          assert os.environ["ALIX_CAPTURE_SEGMENT_INTERVAL_MINUTES"] == "120"
+          assert len(os.environ["EXPECTED_CODE_SHA"]) == 40
+          assert os.environ["ALIX_DRY_RUN"] == "true"
+          assert os.environ["ALIX_ALLOW_LIVE_TRADING"] == "false"
+          PY
+
+      - name: Enforce at least ten minutes between adjacent captures
+        if: \${{ inputs.wait_before_capture }}
+        env:
+          PREVIOUS_FINISHED_AT: \${{ inputs.previous_finished_at }}
+        run: |
+          python - <<'PY'
+          import os
+          import time
+          from datetime import datetime, timedelta, timezone
+          value = os.environ["PREVIOUS_FINISHED_AT"].strip()
+          if not value:
+              raise SystemExit("PREVIOUS_CAPTURE_FINISH_REQUIRED")
+          previous = datetime.fromisoformat(value.replace("Z", "+00:00"))
+          target = previous + timedelta(minutes=10)
+          while True:
+              remaining = (target - datetime.now(timezone.utc)).total_seconds()
+              if remaining <= 0:
+                  break
+              print(f"WAIT_SECONDS_TO_TEN_MINUTE_GAP={remaining:.1f}")
+              time.sleep(min(remaining, 30))
+          PY
+
+      - name: Capture 110 minutes of unauthenticated Nobitex BTCUSDT L2 and WebSocket trades
+        id: capture
+        continue-on-error: true
+        run: |
+          python -m scripts.capture_nobitex_rnda_segment \
+            --duration-minutes "$CAPTURE_DURATION_MINUTES" \
+            --output-dir .artifacts/rnda_capture
+
+      - name: Finalize, qualify, and hash-pin the segment even after capture failure
+        id: finalize
+        if: always()
+        run: |
+          python -m scripts.finalize_nobitex_rnda_segment \
+            --capture-dir .artifacts/rnda_capture \
+            --segment-number "$RUN_NUMBER" \
+            --expected-code-sha "$EXPECTED_CODE_SHA" \
+            --soak-id "$SOAK_ID"
+
+      - name: Upload immutable raw data, gap ledger, and SHA-256 manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-nobitex-rnda-\${{ inputs.soak_id }}-segment-\${{ inputs.segment_number }}
+          path: .artifacts/rnda_capture/*
+          if-no-files-found: error
+          retention-days: 90
