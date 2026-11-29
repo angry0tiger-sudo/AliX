@@ -395,32 +395,65 @@ def _compound_equity(pnl: Sequence[float]) -> tuple[float, float]:
     return equity, max_dd
 
 
+def _pnl_totals(pnl: Sequence[float]) -> tuple[float, float]:
+    profit = 0.0
+    loss = 0.0
+    for value in pnl:
+        if value > 0.0:
+            profit += value
+        elif value < 0.0:
+            loss += abs(value)
+    return profit, loss
+
+
+def _outcome_counts(pnl: Sequence[float]) -> tuple[int, int]:
+    wins = 0
+    losses = 0
+    for value in pnl:
+        if value > 0.0:
+            wins += 1
+        elif value < 0.0:
+            losses += 1
+    return wins, losses
+
+
+def _passes_net_pf(
+    net_pf: float | None, pf_status: str, profit: float
+) -> bool:
+    if net_pf is not None and net_pf > NET_PF_THRESHOLD:
+        return True
+    if pf_status == "INFINITE_NO_LOSSES" and profit > 0.0:
+        return True
+    return False
+
+
+def _win_rate_pct(wins: int, trade_count: int) -> float:
+    if trade_count == 0:
+        return 0.0
+    return wins / trade_count * 100.0
+
+
 def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
     pnl = [item.net_bps for item in trades]
-    profit = sum(value for value in pnl if value > 0.0)
-    loss = -sum(value for value in pnl if value < 0.0)
+    profit, loss = _pnl_totals(pnl)
     net_pf, pf_status = _profit_factor(len(trades), profit, loss)
     equity, max_dd = _compound_equity(pnl)
-    wins = sum(value > 0.0 for value in pnl)
-    passes = (net_pf is not None and net_pf > NET_PF_THRESHOLD) or (
-        pf_status == "INFINITE_NO_LOSSES" and profit > 0.0
-    )
+    wins, losses = _outcome_counts(pnl)
     return {
         "trades": len(trades),
         "wins": wins,
-        "losses": sum(value < 0.0 for value in pnl),
-        "win_rate_pct": wins / len(pnl) * 100.0 if pnl else 0.0,
+        "losses": losses,
+        "win_rate_pct": _win_rate_pct(wins, len(trades)),
         "gross_profit_bps": profit,
         "gross_loss_bps": loss,
         "net_pf": net_pf,
         "net_pf_status": pf_status,
         "net_pf_threshold": NET_PF_THRESHOLD,
-        "passes_net_pf_threshold": passes,
+        "passes_net_pf_threshold": _passes_net_pf(net_pf, pf_status, profit),
         "net_return_bps": sum(pnl),
         "net_return_pct_compounded": (equity - 1.0) * 100.0,
         "max_drawdown_pct": max_dd,
     }
-
 
 def _simulate(
     bars: Sequence[MinuteBar],
