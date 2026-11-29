@@ -422,7 +422,6 @@ def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
     }
 
 
-
 def _simulate(
     bars: Sequence[MinuteBar],
     start_index: int,
@@ -839,7 +838,6 @@ def run_backtest(
     )
     _write_backtest_outputs(report, output_dir)
     return report
-
 
 
 def main() -> int:
