@@ -37,9 +37,7 @@ def test_aggregator_emits_data_blocked_manifest_when_segments_are_missing(
     assert "SEGMENTS_MISSING:" in result["blocking_reasons"][0]
     manifest = json.loads((output / "dataset_manifest.json").read_text())
     digest = (output / "dataset_manifest.sha256").read_text().split()[0]
-    actual = hashlib.sha256(
-        (output / "dataset_manifest.json").read_bytes()
-    ).hexdigest()
+    actual = hashlib.sha256((output / "dataset_manifest.json").read_bytes()).hexdigest()
     assert actual == digest
     assert manifest["holdout_access"] is False
     assert manifest["posthack_access"] is False
@@ -53,12 +51,23 @@ def test_aggregator_accepts_84_synthetic_manifest_complete_segments(
     expected_sha = "a" * 40
     previous_finished: datetime | None = None
     book_fields = [
-        "captured_at_utc", "source", "exchange_timestamp_ms", "offset",
-        "best_bid_price", "best_bid_size", "best_ask_price", "best_ask_size",
+        "captured_at_utc",
+        "source",
+        "exchange_timestamp_ms",
+        "offset",
+        "best_bid_price",
+        "best_bid_size",
+        "best_ask_price",
+        "best_ask_size",
     ]
     trade_fields = [
-        "captured_at_utc", "source", "exchange_timestamp_ms", "side",
-        "price", "volume", "offset",
+        "captured_at_utc",
+        "source",
+        "exchange_timestamp_ms",
+        "side",
+        "price",
+        "volume",
+        "offset",
     ]
     gap_fields = ["stream", "gap_start_utc", "gap_end_utc", "reason"]
 
@@ -71,12 +80,23 @@ def test_aggregator_accepts_84_synthetic_manifest_complete_segments(
         finished = started + timedelta(minutes=110)
         event_timestamp = str(int(started.timestamp() * 1000))
         book_row = [
-            started.isoformat(), "websocket", event_timestamp, str(number),
-            "100", "1", "102", "1",
+            started.isoformat(),
+            "websocket",
+            event_timestamp,
+            str(number),
+            "100",
+            "1",
+            "102",
+            "1",
         ]
         trade_row = [
-            started.isoformat(), "websocket", event_timestamp, "buy",
-            "101", "0.1", str(number),
+            started.isoformat(),
+            "websocket",
+            event_timestamp,
+            "buy",
+            "101",
+            "0.1",
+            str(number),
         ]
         for filename, fields, rows in (
             ("orderbook.csv", book_fields, [book_row]),
