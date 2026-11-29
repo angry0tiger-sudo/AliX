@@ -1,0 +1,171 @@
+name: M8.3 BTCUSDT Microstructure Economic Backtest
+
+on:
+  push:
+    branches:
+      - research/nobitex-hf-strategy
+    paths:
+      - .github/workflows/m8-3-microstructure-backtest.yml
+      - scripts/backtest_m8_3_microstructure.py
+      - tests/unit/test_backtest_m8_3_microstructure.py
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: alix-m8-3-economic-backtest-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    if: ${{ github.ref == 'refs/heads/research/nobitex-hf-strategy' && contains(github.event.head_commit.message, '[M8.3-BACKTEST]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: write
+    env:
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      GITHUB_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      EXPECTED_SHA: ${{ github.sha }}
+      SOURCE_RUN_ID: "46262355183"
+      SOURCE_ARTIFACT_NAME: "alix-m8-2-btcusdt-46123643705-aggregate-analysis"
+    steps:
+      - name: Checkout exact research commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Wait for Standard CI on this exact M8.3 commit
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          expected_sha = os.environ["EXPECTED_SHA"]
+          token = os.environ["GITHUB_TOKEN"]
+          url = (
+              f"https://api.github.com/repos/{repository}/actions/runs"
+              f"?head_sha={expected_sha}&per_page=100"
+          )
+          deadline = time.monotonic() + 30 * 60
+          while time.monotonic() < deadline:
+              request = Request(url, headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              })
+              with urlopen(request, timeout=30) as response:
+                  payload = json.load(response)
+              candidates = [
+                  run for run in payload.get("workflow_runs", [])
+                  if run.get("head_sha") == expected_sha
+                  and run.get("path") == ".github/workflows/ci.yml"
+                  and run.get("name") == "AliX Continuous Integration"
+              ]
+              if candidates:
+                  selected = max(candidates, key=lambda item: item.get("created_at", ""))
+                  if selected.get("status") == "completed":
+                      if selected.get("conclusion") != "success":
+                          raise SystemExit(
+                              f"STANDARD_CI_NOT_GREEN run_id={selected.get('id')} "
+                              f"conclusion={selected.get('conclusion')}"
+                          )
+                      print(
+                          f"STANDARD_CI_GREEN run_id={selected.get('id')} "
+                          f"sha={expected_sha}"
+                      )
+                      break
+              time.sleep(20)
+          else:
+              raise SystemExit("STANDARD_CI_DID_NOT_COMPLETE_SUCCESSFULLY")
+          PY
+
+      - name: Verify existing aggregate artifact is available
+        run: |
+          artifact_count="$(gh api \
+            "/repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}/artifacts?per_page=100" \
+            --jq "[.artifacts[] | select(.name == \"${SOURCE_ARTIFACT_NAME}\" and .expired == false)] | length")"
+          test "${artifact_count}" = "1"
+          echo "Verified one unexpired source aggregate artifact."
+
+      - name: Download existing M8.2 aggregate artifact only
+        run: |
+          mkdir -p .artifacts/m8_3_source
+          gh run download "${SOURCE_RUN_ID}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --name "${SOURCE_ARTIFACT_NAME}" \
+            --dir .artifacts/m8_3_source
+          archive_count="$(find .artifacts/m8_3_source -type f -name analysis_archive.zip | wc -l)"
+          summary_count="$(find .artifacts/m8_3_source -type f -name aggregate_summary.json | wc -l)"
+          test "${archive_count}" = "1"
+          test "${summary_count}" = "1"
+          archive_path="$(find .artifacts/m8_3_source -type f -name analysis_archive.zip -print -quit)"
+          summary_path="$(find .artifacts/m8_3_source -type f -name aggregate_summary.json -print -quit)"
+          echo "M8_3_ARCHIVE_PATH=${archive_path}" >> "${GITHUB_ENV}"
+          echo "M8_3_SUMMARY_PATH=${summary_path}" >> "${GITHUB_ENV}"
+
+      - name: Run M8.3 economic grid on existing M8.2 data
+        run: |
+          python -m scripts.backtest_m8_3_microstructure \
+            --archive "${M8_3_ARCHIVE_PATH}" \
+            --aggregate-summary "${M8_3_SUMMARY_PATH}" \
+            --output-dir .artifacts/m8_3_output
+
+      - name: Commit ADR-078 to research branch only
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const fs = require("fs");
+            const path = "docs/adr/ADR-078-m8-3-microstructure-economic-backtest.md";
+            const branch = "research/nobitex-hf-strategy";
+            const content = fs.readFileSync(".artifacts/m8_3_output/ADR-078.md", "utf8");
+            let existingSha;
+            try {
+              const existing = await github.rest.repos.getContent({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                path,
+                ref: branch,
+              });
+              if (Array.isArray(existing.data)) {
+                throw new Error("ADR-078 path unexpectedly resolved to a directory");
+              }
+              existingSha = existing.data.sha;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            const payload = {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path,
+              branch,
+              message: "docs(m8): record M8.3 BTCUSDT economic backtest (ADR-078)",
+              content: Buffer.from(content, "utf8").toString("base64"),
+            };
+            if (existingSha) payload.sha = existingSha;
+            await github.rest.repos.createOrUpdateFileContents(payload);
+
+      - name: Upload M8.3 report and ADR-078
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-m8-3-btcusdt-economic-backtest-${{ github.run_id }}
+          path: |
+            .artifacts/m8_3_output/m8_3_backtest_report.json
+            .artifacts/m8_3_output/ADR-078.md
+          if-no-files-found: error
+          retention-days: 90
