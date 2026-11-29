@@ -1,4 +1,5 @@
 """Verify and aggregate the 84 hash-pinned RND-A public capture artifacts."""
+
 from __future__ import annotations
 
 import argparse
@@ -62,8 +63,7 @@ def aggregate(
             digest_path = path.with_name("segment_manifest.sha256")
             if (
                 not digest_path.is_file()
-                or sha256(path)
-                != digest_path.read_text(encoding="utf-8").split()[0]
+                or sha256(path) != digest_path.read_text(encoding="utf-8").split()[0]
             ):
                 blocked_reasons.append(
                     f"SEGMENT_MANIFEST_SHA_MISMATCH:{path.parent.name}"
@@ -144,10 +144,7 @@ def aggregate(
             ):
                 blocked_reasons.append(f"INTER_SEGMENT_GAP_NOT_MEASURED:{number}")
             elif (
-                abs(
-                    float(actual_gap.get("duration_seconds", -9999.0))
-                    - actual_seconds
-                )
+                abs(float(actual_gap.get("duration_seconds", -9999.0)) - actual_seconds)
                 > 2.0
             ):
                 blocked_reasons.append(f"INTER_SEGMENT_GAP_BOUNDARY_MISMATCH:{number}")
@@ -192,16 +189,18 @@ def aggregate(
                 day_night_seen.add("UTC_DAY")
             else:
                 day_night_seen.add("UTC_NIGHT")
-        segment_summaries.append({
-            "segment_number": number,
-            "accepted": item.get("segment_accepted") is True,
-            "duration_seconds": item.get("duration_seconds"),
-            "started_at_utc": item.get("started_at_utc"),
-            "finished_at_utc": item.get("finished_at_utc"),
-            "rejection_reasons": item.get("rejection_reasons", []),
-            "record_counts": item.get("record_counts", {}),
-            "segment_manifest_sha256": sha256(folder / "segment_manifest.json"),
-        })
+        segment_summaries.append(
+            {
+                "segment_number": number,
+                "accepted": item.get("segment_accepted") is True,
+                "duration_seconds": item.get("duration_seconds"),
+                "started_at_utc": item.get("started_at_utc"),
+                "finished_at_utc": item.get("finished_at_utc"),
+                "rejection_reasons": item.get("rejection_reasons", []),
+                "record_counts": item.get("record_counts", {}),
+                "segment_manifest_sha256": sha256(folder / "segment_manifest.json"),
+            }
+        )
 
     write_rows(output_dir / "orderbook_all.csv", book_fields, all_books)
     write_rows(output_dir / "trades_all.csv", trade_fields, all_trades)
@@ -243,7 +242,9 @@ def aggregate(
     window = {
         "start_utc": min(capture_starts).isoformat() if capture_starts else None,
         "end_utc": max(capture_ends).isoformat() if capture_ends else None,
-        "start_ms": int(min(capture_starts).timestamp() * 1000) if capture_starts else None,
+        "start_ms": int(min(capture_starts).timestamp() * 1000)
+        if capture_starts
+        else None,
         "end_ms": int(max(capture_ends).timestamp() * 1000) if capture_ends else None,
         "observed_utc_calendar_dates": sorted(utc_dates),
     }
