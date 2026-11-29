@@ -102,6 +102,7 @@ def test_artifact_download_rejects_http_signed_redirect() -> None:
 
     assert get.call_count == 1
 
+
 def test_artifact_inventory_is_scoped_to_requested_workflow_run() -> None:
     import json
     from unittest.mock import patch
@@ -119,9 +120,7 @@ def test_artifact_inventory_is_scoped_to_requested_workflow_run() -> None:
         "46123643705/artifacts?per_page=100&page=1"
     )
 
-    with patch(
-        "scripts.aggregate_m8_2_data._api_get", return_value=payload
-    ) as api_get:
+    with patch("scripts.aggregate_m8_2_data._api_get", return_value=payload) as api_get:
         result = _list_artifacts("owner/repo", "gh-token", "46123643705")
 
     assert result == artifacts
@@ -131,4 +130,3 @@ def test_artifact_inventory_is_scoped_to_requested_workflow_run() -> None:
 def test_artifact_inventory_rejects_non_numeric_workflow_run_id() -> None:
     with pytest.raises(AggregateError, match="INVALID_SOAK_RUN_ID"):
         _list_artifacts("owner/repo", "gh-token", "../artifacts")
-

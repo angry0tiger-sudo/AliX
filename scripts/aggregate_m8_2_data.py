@@ -174,9 +174,7 @@ def _download_artifact_zip(repo: str, artifact_id: int, token: str) -> bytes:
     return response.content
 
 
-def _list_artifacts(
-    repo: str, token: str, run_id: str
-) -> list[dict[str, Any]]:
+def _list_artifacts(repo: str, token: str, run_id: str) -> list[dict[str, Any]]:
     if not run_id.isascii() or not run_id.isdigit():
         raise AggregateError("INVALID_SOAK_RUN_ID")
 
