@@ -60,15 +60,23 @@ def main() -> int:
         check(config.get("symbols") == ["BTCUSDT"], "SYMBOLS")
 
         market = section(config, "market_data_policy")
-        check(market.get("permitted_sources") == [
-            "NOBITEX_PUBLIC_REST_ORDERBOOK",
-            "NOBITEX_PUBLIC_WEBSOCKET_ORDERBOOK",
-            "NOBITEX_PUBLIC_WEBSOCKET_TRADES",
-        ], "MARKET_DATA_SOURCES")
+        check(
+            market.get("permitted_sources")
+            == [
+                "NOBITEX_PUBLIC_REST_ORDERBOOK",
+                "NOBITEX_PUBLIC_WEBSOCKET_ORDERBOOK",
+                "NOBITEX_PUBLIC_WEBSOCKET_TRADES",
+            ],
+            "MARKET_DATA_SOURCES",
+        )
         for key in (
-            "external_venue_data_allowed", "external_price_comparison_allowed",
-            "cross_exchange_arbitrage_allowed", "private_api_allowed",
-            "api_credentials_required", "paid_data_allowed", "holdout_access",
+            "external_venue_data_allowed",
+            "external_price_comparison_allowed",
+            "cross_exchange_arbitrage_allowed",
+            "private_api_allowed",
+            "api_credentials_required",
+            "paid_data_allowed",
+            "holdout_access",
             "posthack_access",
         ):
             check(market.get(key) is False, f"MARKET_DATA_SAFETY:{key}")
@@ -90,7 +98,13 @@ def main() -> int:
         policy = section(config, "policy")
         for key in ("long_only", "spot_only"):
             check(policy.get(key) is True, f"POLICY:{key}")
-        for key in ("short_allowed", "margin_allowed", "marketable_quote_fill_allowed", "market_fallback_allowed", "new_buy_allowed_before_flat"):
+        for key in (
+            "short_allowed",
+            "margin_allowed",
+            "marketable_quote_fill_allowed",
+            "market_fallback_allowed",
+            "new_buy_allowed_before_flat",
+        ):
             check(policy.get(key) is False, f"POLICY:{key}")
         check(policy.get("max_simultaneous_quotes") == 1, "QUOTE_CAP")
         check(policy.get("quote_ttl_ms") == 5000, "QUOTE_TTL")
@@ -98,15 +112,32 @@ def main() -> int:
         queue = section(config, "queue_model")
         check(queue.get("queue_ahead_multiplier") == 1.25, "QUEUE_MULTIPLIER")
         check(queue.get("assume_back_of_visible_queue") is True, "QUEUE_PRIORITY")
-        check(queue.get("cancellations_reduce_queue_ahead") is False, "CANCEL_QUEUE_ASSUMPTION")
-        check(queue.get("unknown_trade_side_fail_closed") is True, "TRADE_SIDE_FAIL_CLOSED")
+        check(
+            queue.get("cancellations_reduce_queue_ahead") is False,
+            "CANCEL_QUEUE_ASSUMPTION",
+        )
+        check(
+            queue.get("unknown_trade_side_fail_closed") is True,
+            "TRADE_SIDE_FAIL_CLOSED",
+        )
 
         costs = section(config, "fee_and_cost_model")
         check(costs.get("published_base_maker_fee_bps_per_side") == 10.0, "MAKER_FEE")
-        check(costs.get("all_in_round_trip_cost_scenarios_bps") == [50.0, 90.0], "COST_SCENARIOS")
-        check(costs.get("effective_round_trip_friction_rule") == "max(cost_scenario_bps, measured_maker_buy_fee_bps + measured_maker_sell_fee_bps)", "FRICTION_RULE")
+        check(
+            costs.get("all_in_round_trip_cost_scenarios_bps") == [50.0, 90.0],
+            "COST_SCENARIOS",
+        )
+        check(
+            costs.get("effective_round_trip_friction_rule")
+            == "max(cost_scenario_bps, measured_maker_buy_fee_bps + measured_maker_sell_fee_bps)",
+            "FRICTION_RULE",
+        )
         check(costs.get("double_count_fee") is False, "DOUBLE_COUNT_FEE")
-        check(costs.get("minimum_spread_bps_by_cost_scenario") == {"50": 60.0, "90": 100.0}, "SPREAD_GATE")
+        check(
+            costs.get("minimum_spread_bps_by_cost_scenario")
+            == {"50": 60.0, "90": 100.0},
+            "SPREAD_GATE",
+        )
 
         evaluation = section(config, "evaluation")
         for key, expected in {
@@ -125,15 +156,39 @@ def main() -> int:
         check(safety.get("Champion") is None, "CHAMPION")
         check(safety.get("order_permission") is False, "ORDER_PERMISSION")
         check(safety.get("trading_authorization") == "NO-GO", "TRADING_AUTHORIZATION")
-        for key in ("paper_orders", "real_orders", "holdout_access", "posthack_access", "posthack_data_read", "external_venue_market_data_used"):
+        for key in (
+            "paper_orders",
+            "real_orders",
+            "holdout_access",
+            "posthack_access",
+            "posthack_data_read",
+            "external_venue_market_data_used",
+        ):
             check(safety.get(key) is False, f"SAFETY:{key}")
         check(safety.get("private_api_calls") == 0, "PRIVATE_API_CALLS")
         check(config.get("main_tree_sha_required") == EXPECTED_TREE, "MAIN_TREE_PIN")
         check(config.get("global_trial_count") == "UNKNOWN", "GLOBAL_N")
         check(config.get("global_dsr") == "NOT_COMPUTABLE", "GLOBAL_DSR")
         check(config.get("promotion_allowed") is False, "PROMOTION")
-        check((ROOT / "docs" / "research" / "preregistration" / "NOBITEX_RNDA_PREREGISTRATION.md").is_file(), "PREREG_DOC")
-        check((ROOT / "docs" / "research" / "ALIx_NOBITEX_SPOT_RD_RESEARCH_2026-11-29.md").is_file(), "RESEARCH_REPORT")
+        check(
+            (
+                ROOT
+                / "docs"
+                / "research"
+                / "preregistration"
+                / "NOBITEX_RNDA_PREREGISTRATION.md"
+            ).is_file(),
+            "PREREG_DOC",
+        )
+        check(
+            (
+                ROOT
+                / "docs"
+                / "research"
+                / "ALIx_NOBITEX_SPOT_RD_RESEARCH_2026-11-29.md"
+            ).is_file(),
+            "RESEARCH_REPORT",
+        )
 
         print(f"TRIAL_ID={config['trial_id']}")
         print(f"CONFIG_SHA256={hashlib.sha256(CONFIG.read_bytes()).hexdigest()}")
