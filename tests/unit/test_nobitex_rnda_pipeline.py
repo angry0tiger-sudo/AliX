@@ -6,12 +6,14 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from scripts.aggregate_nobitex_rnda_capture import aggregate
 from scripts.finalize_nobitex_rnda_segment import finalize
 
 
 def test_finalizer_retains_and_rejects_an_empty_capture_segment(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     capture_dir = tmp_path / "capture"
