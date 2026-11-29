@@ -983,3 +983,23 @@ The closed M3 OFI trials remain BTCIRT-specific historical evidence and are not 
 - **Next gate:** acquire independently captured BTCUSDT L2 data with verified market identity and full provenance before registering or running an M8 correlation experiment.
 - **Global accounting:** `GLOBAL_N=UNKNOWN`; `GLOBAL_DSR=NOT_COMPUTABLE`. This closure and data-eligibility gate do not erase or relabel any earlier trial.
 
+
+
+---
+
+## [APPEND] RND-A Nobitex Spot Passive Maker Preregistration (2026-11-29)
+
+- **Trial ID:** `NOBITEX-RNDA-L2-MAKER-01`
+- **Decision:** selected from the previously proposed RND-A/B/C research ideas under the Owner's 2026-11-29 direction; it is a new candidate identity, not a backtest result.
+- **Status:** `PREREGISTERED_LOCKED_NOT_EXECUTED`. No new market capture, fill simulation, backtest, paper order or real order was executed at registration.
+- **Venue / symbol:** Nobitex Spot / BTCUSDT only. Inputs are restricted to Nobitex public REST/WS orderbook and public trades. No other venue prices, external feeds, cross-exchange comparison, private API, credential, or paid data are allowed.
+- **Protocol:** 7 calendar days prospective capture, at least 72 accepted active hours, 84 × 110-minute segments nominally separated by 10 minutes; no interpolation or forward fill. Unknown aggressor-side semantics fail closed.
+- **Policy:** sequential long-only passive inventory cycle; one quote at a time. Bid at best bid only when flat, then ask filled inventory at best ask to return flat. No short, margin, leverage or market fallback.
+- **Queue model:** back of visible queue ×1.25; cancellations do not reduce queue ahead; fills require verified aggressor volume; 250ms order/cancel latency, 1s max book age, 5s TTL.
+- **Costs / gates:** assumed base maker fee 10 bps per side pending public schedule verification and evaluation-time fee pinning; all-in friction scenarios 50/90 bps; minimum quoted spread 60/100 bps. Each scenario requires NetPF ≥1.10, ≥100 completed OOS flat-to-flat cycles, MaxDD ≤15%, and ≥3/4 stable chronological folds.
+- **Safety:** `Champion=null`, `order_permission=false`, `trading_authorization=NO-GO`, no paper/real orders, no private API calls, Holdout and Post-Hack sealed.
+- **Global accounting:** `GLOBAL_N=UNKNOWN`, `GLOBAL_DSR=NOT_COMPUTABLE`; no Champion promotion.
+- **Machine-readable contract:** [nobitex_spot_l2_maker_01.json](../../config/research/nobitex_spot_l2_maker_01.json).
+- **Decision record:** [ADR-079](../adr/ADR-079-nobitex-rnda-market-making-preregistration.md).
+- **R&D report:** [AliX Nobitex Spot R&D Review](ALIx_NOBITEX_SPOT_RD_RESEARCH_2026-11-29.md).
+

@@ -1,0 +1,38 @@
+name: Nobitex Spot R&D Preregistration Guard
+
+on:
+  push:
+    branches:
+      - research/nobitex-hf-strategy
+    paths:
+      - "docs/research/ALIx_NOBITEX_SPOT_RD_RESEARCH_2026-11-29.md"
+      - "docs/research/preregistration/NOBITEX_RNDA_PREREGISTRATION.md"
+      - "config/research/nobitex_spot_l2_maker_01.json"
+      - "scripts/validate_nobitex_spot_rd_prereg.py"
+      - ".github/workflows/nobitex-spot-rd-prereg.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  preregistration-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact triggering commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate locked R&D configuration and safety invariants
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/validate_nobitex_spot_rd_prereg.py
