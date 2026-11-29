@@ -417,9 +417,7 @@ def _outcome_counts(pnl: Sequence[float]) -> tuple[int, int]:
     return wins, losses
 
 
-def _passes_net_pf(
-    net_pf: float | None, pf_status: str, profit: float
-) -> bool:
+def _passes_net_pf(net_pf: float | None, pf_status: str, profit: float) -> bool:
     if net_pf is not None and net_pf > NET_PF_THRESHOLD:
         return True
     if pf_status == "INFINITE_NO_LOSSES" and profit > 0.0:
@@ -454,6 +452,7 @@ def _trade_metrics(trades: Sequence[Trade]) -> dict[str, Any]:
         "net_return_pct_compounded": (equity - 1.0) * 100.0,
         "max_drawdown_pct": max_dd,
     }
+
 
 def _simulate(
     bars: Sequence[MinuteBar],
