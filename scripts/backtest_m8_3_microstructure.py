@@ -29,6 +29,8 @@ FEATURES = ("obi_top5", "microprice_edge_bps")
 HOLD_MINUTES = (5, 15)
 ROUND_TRIP_COSTS_BPS = (50.0, 90.0)
 NET_PF_THRESHOLD = 1.10
+MIN_TRADES = 100
+MAX_DRAWDOWN_PCT = 15.0
 MINUTE_MS = 60_000
 ORDERBOOK_FIELDS = (
     "captured_at_utc",
@@ -323,6 +325,16 @@ def _build_minute_bars(
     return bars, partial_bars
 
 
+def _gap_epoch_ms(row: dict[str, str], epoch_field: str, utc_field: str) -> int:
+    raw_value = row[epoch_field].strip()
+    if not raw_value:
+        return _utc_ms(row[utc_field])
+    try:
+        return int(raw_value)
+    except ValueError as exc:
+        raise BacktestInputError("INVALID_GAP_EPOCH_TIMESTAMP") from exc
+
+
 def _gaps_by_segment(
     rows: Sequence[dict[str, str]], windows: Sequence[SegmentWindow]
 ) -> dict[int, list[tuple[int, int]]]:
@@ -330,8 +342,8 @@ def _gaps_by_segment(
     for row in rows:
         if row["stream"] != "orderbook":
             continue
-        start_ms = int(row["gap_start_ms"])
-        end_ms = int(row["gap_end_ms"])
+        start_ms = _gap_epoch_ms(row, "gap_start_ms", "gap_start_utc")
+        end_ms = _gap_epoch_ms(row, "gap_end_ms", "gap_end_utc")
         if end_ms <= start_ms:
             raise BacktestInputError("NONPOSITIVE_ORDERBOOK_GAP")
         for window in windows:
@@ -418,11 +430,18 @@ def _outcome_counts(pnl: Sequence[float]) -> tuple[int, int]:
 
 
 def _passes_net_pf(net_pf: float | None, pf_status: str, profit: float) -> bool:
-    if net_pf is not None and net_pf > NET_PF_THRESHOLD:
+    if net_pf is not None and net_pf >= NET_PF_THRESHOLD:
         return True
     if pf_status == "INFINITE_NO_LOSSES" and profit > 0.0:
         return True
     return False
+
+
+def _passes_economic_gates(metrics: dict[str, Any]) -> bool:
+    pf_pass = bool(metrics["passes_net_pf_threshold"])
+    trades_pass = int(metrics["trades"]) >= MIN_TRADES
+    drawdown_pass = float(metrics["max_drawdown_pct"]) <= MAX_DRAWDOWN_PCT
+    return pf_pass and trades_pass and drawdown_pass
 
 
 def _win_rate_pct(wins: int, trade_count: int) -> float:
@@ -509,6 +528,7 @@ def _simulate(
             "skipped_while_position_open": skipped_overlap,
         }
     )
+    metrics["passes_economic_gates"] = _passes_economic_gates(metrics)
     return metrics
 
 
@@ -527,9 +547,10 @@ def _best_by_cost(strategies: Sequence[dict[str, Any]]) -> dict[str, Any]:
         best = max(
             candidates,
             key=lambda item: (
-                bool(item["passes_net_pf_threshold"]),
+                bool(item["passes_economic_gates"]),
                 _pf_value(item),
                 int(item["trades"]),
+                -float(item["max_drawdown_pct"]),
             ),
         )
         result[str(int(cost))] = {
@@ -540,7 +561,12 @@ def _best_by_cost(strategies: Sequence[dict[str, Any]]) -> dict[str, Any]:
             "net_pf": best["net_pf"],
             "net_pf_status": best["net_pf_status"],
             "max_drawdown_pct": best["max_drawdown_pct"],
-            "passes": best["passes_net_pf_threshold"],
+            "passes_net_pf_threshold": best["passes_net_pf_threshold"],
+            "passes_trades_threshold": int(best["trades"]) >= MIN_TRADES,
+            "passes_max_drawdown_threshold": (
+                float(best["max_drawdown_pct"]) <= MAX_DRAWDOWN_PCT
+            ),
+            "passes": best["passes_economic_gates"],
         }
     return result
 
@@ -557,11 +583,11 @@ def _build_adr(report: dict[str, Any]) -> str:
     passed = report["verdict"] == "PASS_FIRST_ECONOMIC_EDGE"
     status = "ACCEPTED / PASS" if passed else "ACCEPTED / NO-GO"
     decision = (
-        "PASS: at least one tested configuration exceeded NetPF 1.10 "
-        "after the stated 50 or 90 bps round-trip cost."
+        "PASS: at least one tested configuration simultaneously met NetPF >= 1.10, "
+        "Trades >= 100 and MaxDD <= 15% after the stated 50 or 90 bps round-trip cost."
         if passed
-        else "NO-GO: no tested configuration exceeded NetPF 1.10 under either "
-        "the 50 or 90 bps round-trip cost."
+        else "NO-GO: no tested configuration simultaneously met all three economic "
+        "gates (NetPF >= 1.10, Trades >= 100, MaxDD <= 15%) at either round-trip cost."
     )
     strategy_rows = [
         "| {cost:.0f} | {feature} | p{percentile:.0f} | {hold} | {trades} | "
@@ -574,7 +600,7 @@ def _build_adr(report: dict[str, Any]) -> str:
             pf=_pf_text(item),
             dd=item["max_drawdown_pct"],
             net=item["net_return_bps"],
-            verdict="PASS" if item["passes_net_pf_threshold"] else "NO",
+            verdict="PASS" if item["passes_economic_gates"] else "NO",
         )
         for item in report["strategies"]
     ]
@@ -589,7 +615,7 @@ def _build_adr(report: dict[str, Any]) -> str:
     headline = (
         "**اولین لبه اقتصادی در شبکه آزمون‌شده شناسایی شد؛ این نتیجه مجوز معامله یا ادعای تعمیم به Holdout نیست.**"
         if passed
-        else "**ریزساختار بازار در سطح OBI و Microprice و با هزینه‌های آزمون‌شده، لبه اقتصادی قابل اثباتی نشان نداد؛ مسیر M8 بسته می‌شود.**"
+        else "**هیچ‌یک از ترکیب‌های OBI/Microprice هر سه دروازه اقتصادی را هم‌زمان پاس نکرد؛ در این نمونه لبه اقتصادی قابل اثبات نیست و مسیر M8 بسته می‌شود.**"
     )
     return f"""# ADR-078: M8.3 BTCUSDT microstructure economic backtest
 
@@ -624,16 +650,17 @@ def _build_adr(report: dict[str, Any]) -> str:
 - Features: top-five OBI and queue-weighted Microprice Deviation, using ADR-077 definitions.
 - Thresholds: empirical nearest-rank p90 and p95 from only the first 20% of valid candles in chronological order.
 - Evaluation: remaining 80%; no calibration candle is traded.
-- Holding: exactly 5 or 15 one-minute intervals. Missing minute bars, segment boundaries and recorded order-book gaps invalidate a trade.
+- Holding: exactly 5 or 15 one-minute intervals. Missing minute bars, segment boundaries and recorded order-book gaps invalidate a trade; gap bounds use epoch milliseconds when present and timezone-aware UTC timestamps otherwise.
 - Positions do not overlap; a new entry is considered only after the previous exit.
 - Costs: 50 and 90 bps round trip, deducted once from each mid-to-mid log return.
-- NetPF: positive net trade returns divided by the absolute sum of negative net trade returns.
+- NetPF: positive net trade returns divided by the absolute sum of negative net trade returns; the gate is inclusive at 1.10.
 - MaxDD: peak-to-trough drawdown of compounded net trade equity.
+- Economic PASS requires all three simultaneously: NetPF >= 1.10, Trades >= 100, and MaxDD <= 15%.
 - Grid: 2 features × 2 percentiles × 2 holding periods × 2 cost assumptions = 16 configurations.
 
 ## Economic results
 
-| Cost (bps RT) | Feature | Threshold | Hold (min) | Trades | NetPF | MaxDD | Net return (bps) | Verdict |
+| Cost (bps RT) | Feature | Threshold | Hold (min) | Trades | NetPF | MaxDD | Net return (bps) | Economic gates |
 |---:|---|---:|---:|---:|---:|---:|---:|---|
 {chr(10).join(strategy_rows)}
 
@@ -760,15 +787,22 @@ def _build_report(
     expected_sha256: str,
 ) -> dict[str, Any]:
     best = _best_by_cost(strategies)
-    passed = any(item["passes_net_pf_threshold"] for item in strategies)
+    passed = any(item["passes_economic_gates"] for item in strategies)
     return {
         "schema_version": "alix.m8_3.economic_backtest.v1",
         "status": "COMPLETED",
         "verdict": "PASS_FIRST_ECONOMIC_EDGE" if passed else "NO_GO_NO_ECONOMIC_EDGE",
         "decision_rule": (
-            f"At least one configuration must have NetPF > {NET_PF_THRESHOLD:.2f} "
-            "at 50 or 90 bps round-trip cost."
+            f"At least one configuration must simultaneously satisfy NetPF >= "
+            f"{NET_PF_THRESHOLD:.2f}, Trades >= {MIN_TRADES}, and "
+            f"MaxDD <= {MAX_DRAWDOWN_PCT:.1f}% at 50 or 90 bps round-trip cost."
         ),
+        "economic_gates": {
+            "net_pf_min_inclusive": NET_PF_THRESHOLD,
+            "trades_min_inclusive": MIN_TRADES,
+            "max_drawdown_pct_max_inclusive": MAX_DRAWDOWN_PCT,
+            "all_required_simultaneously": True,
+        },
         "dataset": _dataset_metadata(
             manifest,
             summary,
