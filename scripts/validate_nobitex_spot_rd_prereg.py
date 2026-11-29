@@ -140,7 +140,7 @@ def main() -> int:
         )
 
         evaluation = section(config, "evaluation")
-        for key, expected in {
+        evaluation_expectations: dict[str, float | int | bool] = {
             "calibration_fraction_chronological": 0.2,
             "evaluation_fraction_chronological": 0.8,
             "chronological_folds": 4,
@@ -149,7 +149,8 @@ def main() -> int:
             "minimum_net_profit_factor": 1.1,
             "maximum_drawdown_pct": 15.0,
             "minimum_stable_folds": 3,
-        }.items():
+        }
+        for key, expected in evaluation_expectations.items():
             check(evaluation.get(key) == expected, f"ECONOMIC_GATE:{key}")
 
         safety = section(config, "safety")
@@ -199,12 +200,15 @@ def main() -> int:
         check(bool(token), "GITHUB_TOKEN_REQUIRED")
         ref = github_json("git/ref/heads/main", token or "")
         obj = ref.get("object")
-        check(isinstance(obj, dict), "MAIN_REF")
+        if not isinstance(obj, dict):
+            raise GuardError("MAIN_REF")
         commit_sha = obj.get("sha")
-        check(isinstance(commit_sha, str), "MAIN_COMMIT_SHA")
+        if not isinstance(commit_sha, str):
+            raise GuardError("MAIN_COMMIT_SHA")
         commit = github_json(f"git/commits/{commit_sha}", token or "")
         tree = commit.get("tree")
-        check(isinstance(tree, dict), "MAIN_TREE")
+        if not isinstance(tree, dict):
+            raise GuardError("MAIN_TREE")
         tree_sha = tree.get("sha")
         check(tree_sha == EXPECTED_TREE, f"MAIN_TREE_CHANGED:{tree_sha}")
         print(f"MAIN_TREE_SHA={tree_sha}")
