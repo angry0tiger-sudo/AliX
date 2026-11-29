@@ -112,3 +112,10 @@ The choice is based on hypothesis separation, not a claim that market making is 
 6. Existing M8.2 data is only about 25.68 hours and does not satisfy the preregistered 72 accepted active hours / 7 calendar-day prospective capture floor. M1.6 is BTCIRT rather than BTCUSDT. Neither is admitted as RND-A confirmatory input.
 
 **Decision:** retain only NOBITEX-RNDA-L2-MAKER-01 as the selected new hypothesis. The candidate remains PREREGISTERED_LOCKED_NOT_EXECUTED; no capture, fill simulation, backtest, paper order or real order was authorized or performed by this evidence review. Champion=null, order_permission=false, trading_authorization=NO-GO, GLOBAL_N=UNKNOWN, GLOBAL_DSR=NOT_COMPUTABLE, and sealed Holdout/Post-Hack remain unchanged.
+
+
+## Appendix B — Owner-authorized simulation NAV amendment (2026-11-30)
+
+The original preregistration intentionally left the simulator's initial NAV unset. On 2026-11-30, the Owner explicitly authorized a fixed **1,000.0 USDT simulation assumption** for the offline RND-A replay. The value is recorded in evaluation.initial_nav_usdt in the hash-pinned configuration and in the Persian preregistration protocol.
+
+This is a model-sizing assumption only. It is **not** a claim about the Owner's Nobitex account balance, real capital, or actual NAV, and no private account access is permitted to verify it. At the frozen sizing fractions, the assumption implies a 5.0 USDT quote-size ceiling (0.5% NAV) and 50.0 USDT maximum inventory (5% NAV). No other strategy, cost, sample, or acceptance rule is amended. All existing NO-GO and no-order controls remain unchanged.

@@ -21,11 +21,11 @@ on:
         type: boolean
     outputs:
       capture_started_at:
-        value: \${{ jobs.capture.outputs.capture_started_at }}
+        value: ${{ jobs.capture.outputs.capture_started_at }}
       capture_finished_at:
-        value: \${{ jobs.capture.outputs.capture_finished_at }}
+        value: ${{ jobs.capture.outputs.capture_finished_at }}
       segment_accepted:
-        value: \${{ jobs.capture.outputs.segment_accepted }}
+        value: ${{ jobs.capture.outputs.segment_accepted }}
 
 permissions:
   contents: read
@@ -37,9 +37,9 @@ jobs:
     permissions:
       contents: read
     outputs:
-      capture_started_at: \${{ steps.finalize.outputs.capture_started_at }}
-      capture_finished_at: \${{ steps.finalize.outputs.capture_finished_at }}
-      segment_accepted: \${{ steps.finalize.outputs.segment_accepted }}
+      capture_started_at: ${{ steps.finalize.outputs.capture_started_at }}
+      capture_finished_at: ${{ steps.finalize.outputs.capture_finished_at }}
+      segment_accepted: ${{ steps.finalize.outputs.segment_accepted }}
     env:
       PYTHONUNBUFFERED: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -48,16 +48,16 @@ jobs:
       ALIX_MARKET: "BTCUSDT"
       ALIX_DISABLE_REST_TRADE_SEED: "true"
       ALIX_CAPTURE_SEGMENT_INTERVAL_MINUTES: "120"
-      ALIX_PREVIOUS_CAPTURE_FINISHED_AT_UTC: \${{ inputs.previous_finished_at }}
+      ALIX_PREVIOUS_CAPTURE_FINISHED_AT_UTC: ${{ inputs.previous_finished_at }}
       CAPTURE_DURATION_MINUTES: "110"
-      RUN_NUMBER: \${{ inputs.segment_number }}
-      SOAK_ID: \${{ inputs.soak_id }}
-      EXPECTED_CODE_SHA: \${{ inputs.expected_code_sha }}
+      RUN_NUMBER: ${{ inputs.segment_number }}
+      SOAK_ID: ${{ inputs.soak_id }}
+      EXPECTED_CODE_SHA: ${{ inputs.expected_code_sha }}
     steps:
       - name: Checkout exact immutable capture source commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ inputs.expected_code_sha }}
+          ref: ${{ inputs.expected_code_sha }}
           persist-credentials: false
 
       - name: Set up Python 3.12
@@ -85,9 +85,9 @@ jobs:
           PY
 
       - name: Enforce at least ten minutes between adjacent captures
-        if: \${{ inputs.wait_before_capture }}
+        if: ${{ inputs.wait_before_capture }}
         env:
-          PREVIOUS_FINISHED_AT: \${{ inputs.previous_finished_at }}
+          PREVIOUS_FINISHED_AT: ${{ inputs.previous_finished_at }}
         run: |
           python - <<'PY'
           import os
@@ -128,7 +128,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: alix-nobitex-rnda-\${{ inputs.soak_id }}-segment-\${{ inputs.segment_number }}
+          name: alix-nobitex-rnda-${{ inputs.soak_id }}-segment-${{ inputs.segment_number }}
           path: .artifacts/rnda_capture/*
           if-no-files-found: error
           retention-days: 90

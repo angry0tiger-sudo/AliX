@@ -251,12 +251,15 @@ def _validate_market_metadata(manifest: dict[str, Any]) -> None:
             raise DataBlocked(f"DATASET_MARKET_METADATA_INVALID:{key}")
 
 
-def _validate_capture_coverage(manifest: dict[str, Any]) -> None:
+def _validate_capture_activity(manifest: dict[str, Any]) -> None:
     if float(manifest.get("accepted_active_hours", 0.0)) < 72.0:
         raise DataBlocked("DATASET_ACCEPTED_ACTIVE_HOURS_BELOW_72")
     duration = float(manifest.get("capture_window_duration_hours", 0.0))
     if not 167.0 <= duration <= 168.0:
         raise DataBlocked("DATASET_CAPTURE_WINDOW_OUTSIDE_7_DAYS")
+
+
+def _validate_capture_calendar(manifest: dict[str, Any]) -> None:
     window = manifest.get("capture_window")
     if (
         not isinstance(window, dict)
@@ -269,6 +272,9 @@ def _validate_capture_coverage(manifest: dict[str, Any]) -> None:
         raise DataBlocked("DATASET_CALENDAR_COVERAGE_BELOW_7_DAYS")
     if set(manifest.get("day_night_coverage", [])) != {"UTC_DAY", "UTC_NIGHT"}:
         raise DataBlocked("DATASET_DAY_NIGHT_COVERAGE_INVALID")
+
+
+def _validate_capture_integrity(manifest: dict[str, Any]) -> None:
     if manifest.get("publisher_offsets_preserved") is not True:
         raise DataBlocked("DATASET_PUBLISHER_OFFSETS_NOT_PRESERVED")
     if manifest.get("gap_records_preserved") is not True:
@@ -278,6 +284,12 @@ def _validate_capture_coverage(manifest: dict[str, Any]) -> None:
         or manifest.get("forward_fill_used") is not False
     ):
         raise DataBlocked("DATASET_SYNTHETIC_GAP_FILL_FORBIDDEN")
+
+
+def _validate_capture_coverage(manifest: dict[str, Any]) -> None:
+    _validate_capture_activity(manifest)
+    _validate_capture_calendar(manifest)
+    _validate_capture_integrity(manifest)
 
 
 def _validate_dataset_file_hashes(dataset_dir: Path, manifest: dict[str, Any]) -> None:
@@ -441,43 +453,68 @@ class QueueReplay:
         )
         return "SELL", book.ask, book.ask_size, quantity
 
-    def _try_submit_quote(self, now_ms: int) -> None:
-        if self.order is not None or self.latest_book is None:
-            return
+    def _eligible_quote_book(self, now_ms: int) -> Book | None:
         book = self.latest_book
+        if book is None:
+            return None
         if (
             now_ms < book.timestamp_ms
             or now_ms - book.timestamp_ms > self.max_book_age_ms
         ):
-            return
+            return None
         if book.spread_bps < self.minimum_spread_bps:
-            return
-        side, price, visible, quantity = self._quote_parameters(book)
-        if quantity <= ZERO or visible <= ZERO:
-            return
+            return None
+        return book
+
+    def _normalized_quote_quantity(
+        self, price: Decimal, quantity: Decimal
+    ) -> Decimal | None:
         tick_units = price / self.price_tick
         if tick_units != tick_units.to_integral_value():
             raise DataBlocked("BOOK_PRICE_OFFICIAL_TICK_GRID_MISMATCH")
-        quantity = (quantity / self.amount_step).to_integral_value() * self.amount_step
-        if quantity <= ZERO or quantity * price < self.minimum_order_notional:
-            return
-        order = MakerOrder(
+        normalized = (
+            quantity / self.amount_step
+        ).to_integral_value() * self.amount_step
+        if normalized <= ZERO or normalized * price < self.minimum_order_notional:
+            return None
+        return normalized
+
+    def _build_quote_order(self, now_ms: int, book: Book) -> MakerOrder | None:
+        side, price, visible, quantity = self._quote_parameters(book)
+        if quantity <= ZERO or visible <= ZERO:
+            return None
+        normalized = self._normalized_quote_quantity(price, quantity)
+        if normalized is None:
+            return None
+        return MakerOrder(
             order_id=self.next_order_id,
             side=side,
             price=price,
-            quantity=quantity,
-            remaining=quantity,
+            quantity=normalized,
+            remaining=normalized,
             queue_ahead=visible * self.queue_multiplier,
             submitted_ms=now_ms,
             arrival_ms=now_ms + self.order_latency_ms,
             expiry_ms=now_ms + self.order_latency_ms + self.ttl_ms,
         )
+
+    def _activate_quote_order(self, order: MakerOrder) -> None:
         self.next_order_id += 1
         self.order = order
         # Market data at an identical timestamp is processed before arrival; this
         # conservatively prevents a same-timestamp trade from filling a new quote.
         self._push(order.arrival_ms, 3, "ARRIVAL", order.order_id)
         self._push(order.expiry_ms, 4, "TTL", order.order_id)
+
+    def _try_submit_quote(self, now_ms: int) -> None:
+        if self.order is not None:
+            return
+        book = self._eligible_quote_book(now_ms)
+        if book is None:
+            return
+        order = self._build_quote_order(now_ms, book)
+        if order is not None:
+            self._activate_quote_order(order)
 
     def _request_cancel(self, order: MakerOrder, now_ms: int) -> None:
         if order.cancel_requested:

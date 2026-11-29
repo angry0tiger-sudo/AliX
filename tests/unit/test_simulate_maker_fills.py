@@ -58,7 +58,7 @@ def test_official_docs_do_not_unlock_trade_side_mapping() -> None:
         load_verified_trade_mapping(path)
 
 
-def test_proxy_mapping_is_diagnostic_only_and_nav_remains_a_hard_block(
+def test_proxy_mapping_is_diagnostic_only_after_nav_registration(
     tmp_path: Path,
 ) -> None:
     semantics_path = Path("config/research/nobitex_trade_side_verification.json")
@@ -72,7 +72,7 @@ def test_proxy_mapping_is_diagnostic_only_and_nav_remains_a_hard_block(
         CONFIG,
     )
     assert report["status"] == "DATA_BLOCKED"
-    assert report["blocking_reason"] == "INITIAL_NAV_NOT_PREREGISTERED"
+    assert report["blocking_reason"] == "DATASET_MANIFEST_MISSING"
     assert report["trade_side_semantics_status"] == "PROXY_ONLY"
     assert report["trade_side_semantics_verified"] is False
     assert report["eligible_for_adr_079_confirmatory_gates"] is False
@@ -85,6 +85,14 @@ def test_proxy_mapping_is_diagnostic_only_and_nav_remains_a_hard_block(
     assert report["paper_orders"] is False
     assert report["real_orders"] is False
     assert report["Champion"] is None
+
+
+def test_registered_nav_is_owner_approved_simulation_assumption() -> None:
+    config = json.loads(CONFIG.read_text(encoding="utf-8"))
+    evaluation = config["evaluation"]
+    assert evaluation["initial_nav_usdt"] == 1000.0
+    assert evaluation["initial_nav_is_simulation_assumption"] is True
+    assert evaluation["initial_nav_owner_approval_date"] == "2026-11-30"
 
 
 def test_queue_is_visible_level_volume_times_1_25_and_entry_latency_is_250ms() -> None:
@@ -320,6 +328,10 @@ def test_unregistered_initial_nav_blocks_even_after_side_mapping_proof(
         ),
         encoding="utf-8",
     )
-    report = run_from_dataset(tmp_path / "no-dataset", semantics, CONFIG)
+    config = json.loads(CONFIG.read_text(encoding="utf-8"))
+    config["evaluation"].pop("initial_nav_usdt")
+    unregistered_config = tmp_path / "unregistered-nav.json"
+    unregistered_config.write_text(json.dumps(config), encoding="utf-8")
+    report = run_from_dataset(tmp_path / "no-dataset", semantics, unregistered_config)
     assert report["status"] == "DATA_BLOCKED"
     assert report["blocking_reason"] == "INITIAL_NAV_NOT_PREREGISTERED"

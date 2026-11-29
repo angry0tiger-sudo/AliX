@@ -161,6 +161,15 @@ def validate_economic_gates(config: dict[str, object]) -> None:
     }
     for key, expected in expectations.items():
         check(evaluation.get(key) == expected, f"ECONOMIC_GATE:{key}")
+    check(evaluation.get("initial_nav_usdt") == 1000.0, "INITIAL_NAV_USDT")
+    check(
+        evaluation.get("initial_nav_is_simulation_assumption") is True,
+        "INITIAL_NAV_IS_SIMULATION_ASSUMPTION",
+    )
+    check(
+        evaluation.get("initial_nav_owner_approval_date") == "2026-11-30",
+        "INITIAL_NAV_OWNER_APPROVAL_DATE",
+    )
 
 
 def validate_safety(config: dict[str, object]) -> None:

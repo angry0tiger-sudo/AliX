@@ -14,6 +14,10 @@ on:
       - tests/unit/test_simulate_maker_fills.py
       - tests/unit/test_nobitex_rnda_pipeline.py
       - config/research/nobitex_trade_side_verification.json
+      - config/research/nobitex_spot_l2_maker_01.json
+      - docs/research/preregistration/NOBITEX_RNDA_PREREGISTRATION.md
+      - docs/adr/ADR-080-rnda-m9-data-capture-and-simulator.md
+  workflow_dispatch:
 
 permissions:
   actions: read
@@ -25,7 +29,7 @@ concurrency:
 
 jobs:
   preflight:
-    if: ${{ github.ref == 'refs/heads/research/nobitex-hf-strategy' && contains(github.event.head_commit.message, '[M9-START-CAPTURE]') }}
+    if: ${{ github.ref == 'refs/heads/research/nobitex-hf-strategy' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[M9-START-CAPTURE]'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

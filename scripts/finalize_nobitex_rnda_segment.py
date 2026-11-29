@@ -65,7 +65,7 @@ def _identity_reasons(manifest: dict[str, Any], expected_sha: str) -> list[str]:
     return reasons
 
 
-def _safety_reasons(manifest: dict[str, Any]) -> list[str]:
+def _authentication_safety_reasons(manifest: dict[str, Any]) -> list[str]:
     reasons: list[str] = []
     if manifest.get("authorization_header_sent") is not False:
         reasons.append("AUTHORIZATION_HEADER_WAS_SENT")
@@ -73,13 +73,26 @@ def _safety_reasons(manifest: dict[str, Any]) -> list[str]:
         reasons.append("WEBSOCKET_TOKEN_WAS_SENT")
     if manifest.get("private_api_calls") != 0:
         reasons.append("PRIVATE_API_CALLS_NONZERO")
+    return reasons
+
+
+def _sealed_data_safety_reasons(manifest: dict[str, Any]) -> list[str]:
     if (
         manifest.get("holdout_bytes_read") is not False
         or manifest.get("posthack_data_read") is not False
     ):
-        reasons.append("SEALED_DATA_ACCESS_FLAG_INVALID")
+        return ["SEALED_DATA_ACCESS_FLAG_INVALID"]
+    return []
+
+
+def _order_safety_reasons(manifest: dict[str, Any]) -> list[str]:
     if manifest.get("paper_orders") != 0 or manifest.get("real_order_attempts") != 0:
-        reasons.append("ORDER_ATTEMPT_FLAG_INVALID")
+        return ["ORDER_ATTEMPT_FLAG_INVALID"]
+    return []
+
+
+def _permission_safety_reasons(manifest: dict[str, Any]) -> list[str]:
+    reasons: list[str] = []
     if (
         manifest.get("Champion") is not None
         or manifest.get("order_permission") is not False
@@ -87,11 +100,26 @@ def _safety_reasons(manifest: dict[str, Any]) -> list[str]:
         reasons.append("PROMOTION_OR_ORDER_PERMISSION_FLAG_INVALID")
     if manifest.get("trading_authorization") != "NO-GO":
         reasons.append("TRADING_AUTHORIZATION_NOT_NO_GO")
+    return reasons
+
+
+def _rest_seed_safety_reasons(manifest: dict[str, Any]) -> list[str]:
+    reasons: list[str] = []
     if manifest.get("rest_trade_seed_records") != 0:
         reasons.append("REST_TRADE_SEED_NOT_EMPTY")
     if manifest.get("rest_trade_seed_skipped_by_policy") is not True:
         reasons.append("REST_TRADE_SEED_POLICY_NOT_APPLIED")
     return reasons
+
+
+def _safety_reasons(manifest: dict[str, Any]) -> list[str]:
+    return (
+        _authentication_safety_reasons(manifest)
+        + _sealed_data_safety_reasons(manifest)
+        + _order_safety_reasons(manifest)
+        + _permission_safety_reasons(manifest)
+        + _rest_seed_safety_reasons(manifest)
+    )
 
 
 def _market_metadata_reasons(manifest: dict[str, Any]) -> list[str]:
