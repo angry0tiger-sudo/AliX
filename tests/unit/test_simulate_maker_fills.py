@@ -141,9 +141,7 @@ def test_rnda_capture_disables_rest_trade_seed_and_pins_measured_gap(
     monkeypatch.setenv("ALIX_MARKET", "BTCUSDT")
     monkeypatch.setenv("ALIX_DRY_RUN", "true")
     monkeypatch.setenv("ALIX_ALLOW_LIVE_TRADING", "false")
-    monkeypatch.setenv(
-        "ALIX_PREVIOUS_CAPTURE_FINISHED_AT_UTC", "2026-11-29T00:00:00Z"
-    )
+    monkeypatch.setenv("ALIX_PREVIOUS_CAPTURE_FINISHED_AT_UTC", "2026-11-29T00:00:00Z")
     monkeypatch.setattr(
         capture,
         "_seed_recent_trades",
@@ -152,13 +150,16 @@ def test_rnda_capture_disables_rest_trade_seed_and_pins_measured_gap(
     monkeypatch.setattr(
         rnda_capture,
         "read_public_market_metadata",
-        lambda: ({
-            "symbol": "BTCUSDT",
-            "endpoint": "/v2/options",
-            "amount_step": "0.000001",
-            "price_tick": "0.01",
-            "minimum_order_notional_usdt": "11",
-        }, None),
+        lambda: (
+            {
+                "symbol": "BTCUSDT",
+                "endpoint": "/v2/options",
+                "amount_step": "0.000001",
+                "price_tick": "0.01",
+                "minimum_order_notional_usdt": "11",
+            },
+            None,
+        ),
     )
 
     def fake_run_capture(duration: int, output: Path) -> dict[str, object]:
@@ -239,7 +240,9 @@ def test_public_options_metadata_pins_btcusdt_precision_and_minimum_notional(
                 "pricePrecisions": {"BTCUSDT": 0.01},
                 "minOrders": {"usdt": 11},
             },
-        } if path == "/v2/options" else pytest.fail("unexpected endpoint"),
+        }
+        if path == "/v2/options"
+        else pytest.fail("unexpected endpoint"),
     )
     metadata, error = rnda_capture.read_public_market_metadata()
     assert error is None
@@ -249,9 +252,15 @@ def test_public_options_metadata_pins_btcusdt_precision_and_minimum_notional(
     assert metadata["minimum_order_notional_usdt"] == "11"
 
 
-def test_sell_quote_is_replaced_after_ttl_cancellation_while_inventory_remains() -> None:
+def test_sell_quote_is_replaced_after_ttl_cancellation_while_inventory_remains() -> (
+    None
+):
     replay = QueueReplay(
-        [], [], cost_bps=50, initial_nav=Decimal("10000"), oos_end_ms=6_500
+        [],
+        [],
+        cost_bps=50,
+        initial_nav=Decimal("10000"),
+        oos_end_ms=6_500
     )
     replay.inventory = Decimal("0.1")
     replay.cash -= replay.inventory * Decimal("100")
@@ -283,21 +292,25 @@ def test_quote_quantity_is_rounded_to_public_amount_step_and_minimum_notional() 
     assert replay.order.quantity * replay.order.price >= Decimal("11")
 
 
-def test_unregistered_initial_nav_blocks_even_after_side_mapping_proof(tmp_path: Path) -> None:
+def test_unregistered_initial_nav_blocks_even_after_side_mapping_proof(
+    tmp_path: Path,
+) -> None:
     semantics = tmp_path / "semantics.json"
     semantics.write_text(
-        json.dumps({
-            "status": "VERIFIED",
-            "type_to_aggressor": {
-                "buy": "BUY_AGGRESSOR", "sell": "SELL_AGGRESSOR"
-            },
-            "evidence": [{
-                "url": "https://example.invalid/protocol",
-                "explicit_aggressor_statement": (
-                    "Nobitex explicitly defines type as aggressor side in this fixture."
-                ),
-            }],
-        }),
+        json.dumps(
+            {
+                "status": "VERIFIED",
+                "type_to_aggressor": {"buy": "BUY_AGGRESSOR", "sell": "SELL_AGGRESSOR"},
+                "evidence": [
+                    {
+                        "url": "https://example.invalid/protocol",
+                        "explicit_aggressor_statement": (
+                            "Nobitex explicitly defines type as aggressor side in this fixture."
+                        ),
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     report = run_from_dataset(tmp_path / "no-dataset", semantics, CONFIG)
