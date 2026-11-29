@@ -1,0 +1,1095 @@
+name: AliX RND-A 84-Segment Nobitex BTCUSDT Public Capture
+
+on:
+  push:
+    branches:
+      - research/nobitex-hf-strategy
+    paths:
+      - .github/workflows/nobitex-rnda-capture.yml
+      - .github/workflows/nobitex-rnda-capture-segment.yml
+      - scripts/capture_nobitex_rnda_segment.py
+      - scripts/simulate_maker_fills.py
+      - scripts/finalize_nobitex_rnda_segment.py
+      - scripts/aggregate_nobitex_rnda_capture.py
+      - tests/unit/test_simulate_maker_fills.py
+      - tests/unit/test_nobitex_rnda_pipeline.py
+      - config/research/nobitex_trade_side_verification.json
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: alix-nobitex-rnda-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: ${{ github.ref == 'refs/heads/research/nobitex-hf-strategy' && contains(github.event.head_commit.message, '[M9-START-CAPTURE]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout exact source commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned mock-test dependencies
+        run: |
+          python -m pip install pip==25.2
+          python -m pip install websocket-client==1.9.2 httpx==0.28.1 pytest==9.0.3
+      - name: Run capture, fail-closed simulator, and immutable-segment tests
+        env:
+          ALIX_DRY_RUN: "true"
+          ALIX_ALLOW_LIVE_TRADING: "false"
+        run: |
+          pytest tests/unit/test_capture_nobitex_microstructure.py \
+            tests/unit/test_simulate_maker_fills.py \
+            tests/unit/test_nobitex_rnda_pipeline.py -q
+      - name: Compile RND-A implementation
+        run: |
+          python -m py_compile scripts/capture_nobitex_rnda_segment.py \
+            scripts/simulate_maker_fills.py \
+            scripts/finalize_nobitex_rnda_segment.py \
+            scripts/aggregate_nobitex_rnda_capture.py
+      - name: Wait for Standard CI SUCCESS on this exact commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.request import Request, urlopen
+          repository = os.environ["GITHUB_REPOSITORY"]
+          expected_sha = os.environ["EXPECTED_SHA"]
+          token = os.environ["GITHUB_TOKEN"]
+          url = f"https://api.github.com/repos/{repository}/actions/runs?head_sha={expected_sha}&per_page=100"
+          deadline = time.monotonic() + 30 * 60
+          while time.monotonic() < deadline:
+              request = Request(url, headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              })
+              with urlopen(request, timeout=30) as response:
+                  payload = json.load(response)
+              candidates = [run for run in payload.get("workflow_runs", [])
+                            if run.get("head_sha") == expected_sha
+                            and run.get("path") == ".github/workflows/ci.yml"]
+              if candidates:
+                  selected = max(candidates, key=lambda item: item.get("created_at", ""))
+                  if selected.get("status") == "completed":
+                      if selected.get("conclusion") != "success":
+                          raise SystemExit(f"STANDARD_CI_NOT_GREEN:{selected.get('conclusion')}")
+                      print(f"STANDARD_CI_GREEN run_id={selected.get('id')} sha={expected_sha}")
+                      break
+              time.sleep(20)
+          else:
+              raise SystemExit("STANDARD_CI_DID_NOT_COMPLETE_SUCCESSFULLY")
+          PY
+
+  segment_01:
+    needs: preflight
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 1
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ""
+      wait_before_capture: false
+
+  segment_02:
+    needs: [preflight, segment_01]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 2
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_01.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_03:
+    needs: [preflight, segment_02]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 3
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_02.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_04:
+    needs: [preflight, segment_03]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 4
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_03.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_05:
+    needs: [preflight, segment_04]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 5
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_04.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_06:
+    needs: [preflight, segment_05]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 6
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_05.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_07:
+    needs: [preflight, segment_06]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 7
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_06.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_08:
+    needs: [preflight, segment_07]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 8
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_07.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_09:
+    needs: [preflight, segment_08]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 9
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_08.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_10:
+    needs: [preflight, segment_09]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 10
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_09.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_11:
+    needs: [preflight, segment_10]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 11
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_10.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_12:
+    needs: [preflight, segment_11]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 12
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_11.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_13:
+    needs: [preflight, segment_12]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 13
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_12.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_14:
+    needs: [preflight, segment_13]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 14
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_13.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_15:
+    needs: [preflight, segment_14]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 15
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_14.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_16:
+    needs: [preflight, segment_15]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 16
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_15.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_17:
+    needs: [preflight, segment_16]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 17
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_16.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_18:
+    needs: [preflight, segment_17]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 18
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_17.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_19:
+    needs: [preflight, segment_18]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 19
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_18.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_20:
+    needs: [preflight, segment_19]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 20
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_19.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_21:
+    needs: [preflight, segment_20]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 21
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_20.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_22:
+    needs: [preflight, segment_21]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 22
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_21.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_23:
+    needs: [preflight, segment_22]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 23
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_22.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_24:
+    needs: [preflight, segment_23]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 24
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_23.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_25:
+    needs: [preflight, segment_24]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 25
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_24.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_26:
+    needs: [preflight, segment_25]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 26
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_25.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_27:
+    needs: [preflight, segment_26]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 27
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_26.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_28:
+    needs: [preflight, segment_27]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 28
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_27.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_29:
+    needs: [preflight, segment_28]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 29
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_28.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_30:
+    needs: [preflight, segment_29]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 30
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_29.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_31:
+    needs: [preflight, segment_30]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 31
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_30.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_32:
+    needs: [preflight, segment_31]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 32
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_31.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_33:
+    needs: [preflight, segment_32]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 33
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_32.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_34:
+    needs: [preflight, segment_33]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 34
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_33.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_35:
+    needs: [preflight, segment_34]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 35
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_34.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_36:
+    needs: [preflight, segment_35]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 36
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_35.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_37:
+    needs: [preflight, segment_36]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 37
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_36.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_38:
+    needs: [preflight, segment_37]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 38
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_37.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_39:
+    needs: [preflight, segment_38]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 39
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_38.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_40:
+    needs: [preflight, segment_39]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 40
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_39.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_41:
+    needs: [preflight, segment_40]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 41
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_40.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_42:
+    needs: [preflight, segment_41]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 42
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_41.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_43:
+    needs: [preflight, segment_42]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 43
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_42.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_44:
+    needs: [preflight, segment_43]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 44
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_43.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_45:
+    needs: [preflight, segment_44]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 45
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_44.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_46:
+    needs: [preflight, segment_45]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 46
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_45.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_47:
+    needs: [preflight, segment_46]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 47
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_46.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_48:
+    needs: [preflight, segment_47]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 48
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_47.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_49:
+    needs: [preflight, segment_48]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 49
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_48.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_50:
+    needs: [preflight, segment_49]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 50
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_49.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_51:
+    needs: [preflight, segment_50]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 51
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_50.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_52:
+    needs: [preflight, segment_51]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 52
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_51.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_53:
+    needs: [preflight, segment_52]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 53
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_52.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_54:
+    needs: [preflight, segment_53]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 54
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_53.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_55:
+    needs: [preflight, segment_54]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 55
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_54.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_56:
+    needs: [preflight, segment_55]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 56
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_55.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_57:
+    needs: [preflight, segment_56]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 57
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_56.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_58:
+    needs: [preflight, segment_57]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 58
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_57.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_59:
+    needs: [preflight, segment_58]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 59
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_58.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_60:
+    needs: [preflight, segment_59]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 60
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_59.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_61:
+    needs: [preflight, segment_60]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 61
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_60.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_62:
+    needs: [preflight, segment_61]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 62
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_61.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_63:
+    needs: [preflight, segment_62]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 63
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_62.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_64:
+    needs: [preflight, segment_63]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 64
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_63.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_65:
+    needs: [preflight, segment_64]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 65
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_64.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_66:
+    needs: [preflight, segment_65]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 66
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_65.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_67:
+    needs: [preflight, segment_66]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 67
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_66.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_68:
+    needs: [preflight, segment_67]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 68
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_67.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_69:
+    needs: [preflight, segment_68]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 69
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_68.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_70:
+    needs: [preflight, segment_69]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 70
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_69.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_71:
+    needs: [preflight, segment_70]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 71
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_70.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_72:
+    needs: [preflight, segment_71]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 72
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_71.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_73:
+    needs: [preflight, segment_72]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 73
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_72.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_74:
+    needs: [preflight, segment_73]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 74
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_73.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_75:
+    needs: [preflight, segment_74]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 75
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_74.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_76:
+    needs: [preflight, segment_75]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 76
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_75.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_77:
+    needs: [preflight, segment_76]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 77
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_76.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_78:
+    needs: [preflight, segment_77]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 78
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_77.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_79:
+    needs: [preflight, segment_78]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 79
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_78.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_80:
+    needs: [preflight, segment_79]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 80
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_79.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_81:
+    needs: [preflight, segment_80]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 81
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_80.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_82:
+    needs: [preflight, segment_81]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 82
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_81.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_83:
+    needs: [preflight, segment_82]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 83
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_82.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  segment_84:
+    needs: [preflight, segment_83]
+    if: ${{ needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/nobitex-rnda-capture-segment.yml
+    with:
+      segment_number: 84
+      soak_id: ${{ github.run_id }}
+      expected_code_sha: ${{ github.sha }}
+      previous_finished_at: ${{ needs.segment_83.outputs.capture_finished_at }}
+      wait_before_capture: true
+
+  aggregate_dataset:
+    needs: [preflight, segment_84]
+    if: ${{ always() && needs.preflight.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout exact capture source commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download every available segment artifact from this soak
+        uses: actions/download-artifact@v4
+        with:
+          pattern: alix-nobitex-rnda-${{ github.run_id }}-segment-*
+          path: .artifacts/rnda_segments
+          merge-multiple: false
+          if-no-files-found: warn
+      - name: Verify every segment hash and build the dataset manifest
+        id: aggregate
+        run: |
+          python -m scripts.aggregate_nobitex_rnda_capture \
+            --input-dir .artifacts/rnda_segments \
+            --output-dir .artifacts/rnda_dataset \
+            --expected-code-sha "${{ github.sha }}" \
+            --soak-id "${{ github.run_id }}"
+      - name: Run hash-pinned offline fill replay or emit DATA_BLOCKED
+        id: maker_simulation
+        if: always()
+        continue-on-error: true
+        run: |
+          python -m scripts.simulate_maker_fills \
+            --dataset-dir .artifacts/rnda_dataset \
+            --semantics-file config/research/nobitex_trade_side_verification.json \
+            --config config/research/nobitex_spot_l2_maker_01.json \
+            --output .artifacts/rnda_dataset/maker_simulation_report.json
+      - name: Publish dataset readiness and blocking reasons
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          path = Path(".artifacts/rnda_dataset/dataset_manifest.json")
+          if path.exists():
+              data = json.loads(path.read_text())
+              print(f"## RND-A capture: {data['status']}")
+              print(f"Accepted active hours: {data['accepted_active_hours']}")
+              print(f"Segments: {data['segment_count']}/84")
+              print(f"Blocking reasons: {data['blocking_reasons']}")
+          simulation_path = Path(".artifacts/rnda_dataset/maker_simulation_report.json")
+          if simulation_path.exists():
+              simulation = json.loads(simulation_path.read_text())
+              print(f"## Maker replay: {simulation['status']}")
+              print(f"Blocking reason: {simulation.get('blocking_reason')}")
+              print(f"Scenarios: {simulation.get('scenarios')}")
+          PY
+      - name: Upload immutable aggregated RND-A dataset and audit manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-nobitex-rnda-dataset-${{ github.run_id }}
+          path: .artifacts/rnda_dataset/*
+          if-no-files-found: error
+          retention-days: 90
