@@ -3,6 +3,7 @@
 This module never connects to an exchange and never submits or simulates API orders.
 It replays only hash-pinned, accepted Nobitex Spot BTCUSDT public capture files.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -170,10 +171,7 @@ def validate_dataset(dataset_dir: Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("status") != "DATA_READY":
         raise DataBlocked(f"DATASET_NOT_READY:{manifest.get('status', 'UNKNOWN')}")
-    if (
-        manifest.get("venue") != "NOBITEX_SPOT"
-        or manifest.get("symbol") != "BTCUSDT"
-    ):
+    if manifest.get("venue") != "NOBITEX_SPOT" or manifest.get("symbol") != "BTCUSDT":
         raise DataBlocked("DATASET_MARKET_IDENTITY_INVALID")
     expected_source_policy = (
         "NOBITEX_PUBLIC_REST_ORDERBOOK_AND_PUBLIC_WEBSOCKET_ORDERBOOK_AND_TRADES"
@@ -185,7 +183,10 @@ def validate_dataset(dataset_dir: Path) -> dict[str, Any]:
         or manifest.get("external_price_comparison_used") is not False
     ):
         raise DataBlocked("DATASET_EXTERNAL_MARKET_DATA_FORBIDDEN")
-    if manifest.get("private_api_calls") != 0 or manifest.get("rest_trade_seed_records") != 0:
+    if (
+        manifest.get("private_api_calls") != 0
+        or manifest.get("rest_trade_seed_records") != 0
+    ):
         raise DataBlocked("DATASET_PRIVATE_OR_REST_TRADE_SEED_DATA_PRESENT")
     if manifest.get("segment_count") != 84:
         raise DataBlocked("DATASET_SEGMENT_COUNT_NOT_84")
@@ -471,13 +472,11 @@ class QueueReplay:
         # that the resting queue at this price was actually executed.
         if order.side == "BUY":
             eligible = (
-                trade.aggressor_side == "SELL_AGGRESSOR"
-                and trade.price == order.price
+                trade.aggressor_side == "SELL_AGGRESSOR" and trade.price == order.price
             )
         else:
             eligible = (
-                trade.aggressor_side == "BUY_AGGRESSOR"
-                and trade.price == order.price
+                trade.aggressor_side == "BUY_AGGRESSOR" and trade.price == order.price
             )
         if not eligible:
             return
@@ -516,9 +515,9 @@ class QueueReplay:
                     order.active = False
                     self.order = None
                     continue
-                marketable = (
-                    order.side == "BUY" and order.price >= book.ask
-                ) or (order.side == "SELL" and order.price <= book.bid)
+                marketable = (order.side == "BUY" and order.price >= book.ask) or (
+                    order.side == "SELL" and order.price <= book.bid
+                )
                 if marketable:
                     order.active = False
                     self.order = None
@@ -603,7 +602,8 @@ def evaluate_cost_scenario(
         lower = calibration_cutoff + int(fold * oos_width)
         upper = calibration_cutoff + int((fold + 1) * oos_width)
         selected = [
-            cycle for cycle in cycles
+            cycle
+            for cycle in cycles
             if cycle.exit_ms is not None
             and lower <= cycle.exit_ms < (upper if fold < 3 else end_ms + 1)
         ]
@@ -611,13 +611,15 @@ def evaluate_cost_scenario(
         net = sum((cycle.net_pnl for cycle in selected), ZERO)
         stable = len(selected) >= 20 and net > ZERO and pf is not None and pf > 1.0
         stable_folds += int(stable)
-        fold_rows.append({
-            "fold": fold + 1,
-            "completed_cycles": len(selected),
-            "net_pf": pf,
-            "net_pnl_usdt": float(net),
-            "stable": stable,
-        })
+        fold_rows.append(
+            {
+                "fold": fold + 1,
+                "completed_cycles": len(selected),
+                "net_pf": pf,
+                "net_pnl_usdt": float(net),
+                "stable": stable,
+            }
+        )
     net_pf = _profit_factor(cycles)
     net_pnl = sum((cycle.net_pnl for cycle in cycles), ZERO)
     max_dd = _max_drawdown(replay.equity_curve, initial_nav)
@@ -740,8 +742,7 @@ def run_from_dataset(
                 "verdict": result.verdict,
             }
         all_pass = all(
-            item["verdict"] == "PASS_SCREENING_GATES"
-            for item in scenarios.values()
+            item["verdict"] == "PASS_SCREENING_GATES" for item in scenarios.values()
         )
         return {
             "schema_version": "alix.nobitex.rnda.maker_simulation.v1",
@@ -788,7 +789,9 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     report = run_from_dataset(
-        args.dataset_dir, args.semantics_file, args.config,
+        args.dataset_dir,
+        args.semantics_file,
+        args.config,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
