@@ -1,0 +1,30 @@
+{
+  "schema_version": "alix.nobitex.trade-side-verification.v1",
+  "venue": "NOBITEX_SPOT",
+  "symbol": "BTCUSDT",
+  "field": "public:trades-{marketSymbol}.type",
+  "allowed_values": ["buy", "sell"],
+  "status": "UNVERIFIED",
+  "type_to_aggressor": null,
+  "evidence": [
+    {
+      "kind": "OFFICIAL_WEBSOCKET_DOCUMENTATION",
+      "url": "https://github.com/nobitex/docs-api/blob/master/source/includes/_websocket.md",
+      "observation": "The public trade example contains type=sell and the documented values are buy/sell, but the page does not define type as taker or aggressor side."
+    },
+    {
+      "kind": "OFFICIAL_REST_MARKET_DATA_DOCUMENTATION",
+      "url": "https://github.com/nobitex/docs-api/blob/master/source/includes/_market_data.md",
+      "observation": "The public trade response documents type as buy/sell without specifying whether it is the aggressor side or passive side."
+    }
+  ],
+  "decision": "DATA_BLOCKED",
+  "reason": "Official public documentation reviewed on 2026-11-29 does not explicitly bind the type field to taker/aggressor side. No guessed mapping or future-price inference is permitted.",
+  "verification_requirements": [
+    "An official Nobitex statement explicitly defining the type field as the taker/aggressor side, or equivalent authoritative protocol evidence.",
+    "Document exact URL, retrieval date, relevant statement and verified buy/sell mapping.",
+    "Independent review and hash pin before changing status to VERIFIED."
+  ],
+  "future_price_inference_allowed": false,
+  "heuristic_mapping_allowed": false
+}
