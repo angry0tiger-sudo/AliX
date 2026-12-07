@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from scripts.run_m14_cross_sectional import (
+    _has_daily_window,
     apply_round_trip_cost,
     calculate_metrics,
     select_top_two,
@@ -134,3 +136,23 @@ def test_metrics_use_asset_trades_and_compounded_cohort_nav() -> None:
     assert metrics["completed_cohorts"] == 2
     assert metrics["ending_nav_multiple"] == pytest.approx(1.07625)
     assert metrics["max_drawdown"] == pytest.approx(0.0)
+
+
+
+@pytest.mark.parametrize("delta", [82_800, 86_400, 90_000])
+def test_feature_and_execution_windows_accept_daily_dst_boundaries(delta: int) -> None:
+    timestamps = np.asarray(
+        [1_700_000_000, 1_700_000_000 + delta, 1_700_000_000 + delta + 86_400],
+        dtype=np.int64,
+    )
+
+    assert _has_daily_window(timestamps, 0, 3)
+
+
+def test_feature_and_execution_windows_reject_large_daily_gaps() -> None:
+    timestamps = np.asarray(
+        [1_700_000_000, 1_700_000_000 + 86_400, 1_700_000_000 + 259_200],
+        dtype=np.int64,
+    )
+
+    assert not _has_daily_window(timestamps, 0, 3)
