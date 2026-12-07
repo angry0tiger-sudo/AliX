@@ -219,41 +219,56 @@ def _read_asset_frame(csv_path: Path, symbol: str) -> tuple[pd.DataFrame, np.nda
     return frame, timestamps
 
 
+def _validate_asset_timestamp_bounds(
+    timestamps: np.ndarray, manifest: Mapping[str, Any], symbol: str
+) -> None:
+    if len(np.unique(timestamps)) != len(timestamps):
+        raise ValueError(f"m14_asset_duplicate_timestamps:{symbol}")
+    if timestamps[0] < START_TIMESTAMP:
+        raise ValueError(f"m14_asset_timestamp_out_of_prehack_bounds:{symbol}")
+    expected_close = int(timestamps[-1]) + DAY_SECONDS
+    if expected_close > END_TIMESTAMP:
+        raise ValueError(f"m14_daily_candle_crosses_prehack_cutoff:{symbol}")
+    if manifest.get("end_candle_close_timestamp") != expected_close:
+        raise ValueError(f"m14_asset_candle_close_manifest_mismatch:{symbol}")
+
+
+def _validate_asset_gap_manifest(
+    timestamps: np.ndarray, manifest: Mapping[str, Any], symbol: str
+) -> int:
+    timestamp_list = [int(stamp) for stamp in timestamps]
+    missing = missing_daily_intervals(timestamp_list)
+    gaps = daily_gap_records(timestamp_list)
+    if manifest.get("missing_daily_intervals") != missing:
+        raise ValueError(f"m14_asset_manifest_gap_count_mismatch:{symbol}")
+    if manifest.get("daily_gaps") != gaps:
+        raise ValueError(f"m14_asset_manifest_gap_records_mismatch:{symbol}")
+    tolerance_matches = (
+        manifest.get("daily_interval_min_seconds") == MIN_DAILY_INTERVAL_SECONDS
+        and manifest.get("daily_interval_max_seconds") == MAX_DAILY_INTERVAL_SECONDS
+    )
+    if not tolerance_matches:
+        raise ValueError(f"m14_asset_manifest_daily_tolerance_mismatch:{symbol}")
+    return missing
+
+
 def _validate_asset_coverage(
     frame: pd.DataFrame,
     timestamps: np.ndarray,
     manifest: Mapping[str, Any],
     symbol: str,
 ) -> tuple[int, int, int]:
-    if len(np.unique(timestamps)) != len(timestamps):
-        raise ValueError(f"m14_asset_duplicate_timestamps:{symbol}")
-    if timestamps[0] < START_TIMESTAMP or timestamps[-1] + DAY_SECONDS > END_TIMESTAMP:
-        raise ValueError(f"m14_asset_timestamp_out_of_prehack_bounds:{symbol}")
-    expected_close = int(timestamps[-1]) + DAY_SECONDS
-    if manifest.get("end_candle_close_timestamp") != expected_close:
-        raise ValueError(f"m14_asset_candle_close_manifest_mismatch:{symbol}")
-    if expected_close > END_TIMESTAMP:
-        raise ValueError(f"m14_daily_candle_crosses_prehack_cutoff:{symbol}")
+    _validate_asset_timestamp_bounds(timestamps, manifest, symbol)
+    missing = _validate_asset_gap_manifest(timestamps, manifest, symbol)
     timestamp_list = [int(stamp) for stamp in timestamps]
-    missing = missing_daily_intervals(timestamp_list)
-    gaps = daily_gap_records(timestamp_list)
     row_count = len(frame)
     history_days = observed_history_days(timestamp_list)
-    if (
-        manifest.get("row_count") != row_count
-        or manifest.get("history_days") != history_days
-    ):
+    coverage_matches = (
+        manifest.get("row_count") == row_count
+        and manifest.get("history_days") == history_days
+    )
+    if not coverage_matches:
         raise ValueError(f"m14_asset_manifest_coverage_mismatch:{symbol}")
-    if (
-        manifest.get("missing_daily_intervals") != missing
-        or manifest.get("daily_gaps") != gaps
-    ):
-        raise ValueError(f"m14_asset_manifest_gap_count_mismatch:{symbol}")
-    if (
-        manifest.get("daily_interval_min_seconds") != MIN_DAILY_INTERVAL_SECONDS
-        or manifest.get("daily_interval_max_seconds") != MAX_DAILY_INTERVAL_SECONDS
-    ):
-        raise ValueError(f"m14_asset_manifest_daily_tolerance_mismatch:{symbol}")
     return row_count, history_days, int(missing)
 
 
