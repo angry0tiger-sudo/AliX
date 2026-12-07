@@ -360,6 +360,15 @@ def _empty_asset_panel(
     )
 
 
+def _validate_minimum_history_registration(prereg: Mapping[str, Any]) -> None:
+    try:
+        minimum_days = float(prereg["data"]["minimum_history_days_per_altcoin"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("m14_preregistration_minimum_history_missing") from None
+    if not math.isclose(minimum_days, 730.0):
+        raise ValueError("m14_preregistration_minimum_history_changed")
+
+
 def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> AssetPanel:
     manifest, csv_path, digest = _read_asset_source(data_dir, symbol)
     frame, timestamps = _read_asset_frame(csv_path, symbol)
@@ -369,10 +378,7 @@ def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> Asset
         frame, timestamps, manifest, symbol
     )
     _validate_asset_prices(frame, symbol)
-    if not math.isclose(
-        float(prereg["data"]["minimum_history_days_per_symbol"]), 730.0
-    ):
-        raise ValueError("m14_preregistration_minimum_history_changed")
+    _validate_minimum_history_registration(prereg)
     features, training_rows = _build_asset_features(frame, timestamps)
     index_map = {int(stamp): index for index, stamp in enumerate(timestamps)}
     return AssetPanel(
