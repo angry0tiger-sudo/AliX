@@ -1,1 +1,1 @@
-Final M14 acquisition gate. Reusable Standard CI on this exact commit must pass before any Nobitex public market-data request. PRE-HACK-only daily candles, immutable manifests and SHA-256 verification are mandatory.
+Owner-authorized one-time fallback trigger for immutable M14 daily Nobitex acquisition. Standard CI must pass on this exact commit before requesting any public data. Use the existing locked Fetcher and PRE-HACK cutoff only.
