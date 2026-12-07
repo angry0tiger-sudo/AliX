@@ -34,7 +34,7 @@ jobs:
       - name: Checkout exact evaluated commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -130,7 +130,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: alix-m14-cross-sectional-results-\${{ github.run_id }}
+          name: alix-m14-cross-sectional-results-${{ github.run_id }}
           path: |
             artifacts/m14/
             data/nobitex/prehack/m14/
