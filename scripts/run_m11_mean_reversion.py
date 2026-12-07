@@ -7,7 +7,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -245,7 +245,7 @@ def _true_range(
         ]
     )
     values[0] = high[0] - low[0]
-    return values.astype(np.float64)
+    return cast(NDArray[np.float64], values.astype(np.float64))
 
 
 def _directional_movement(

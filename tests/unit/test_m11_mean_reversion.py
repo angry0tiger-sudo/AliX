@@ -91,8 +91,8 @@ def test_rsi_wilder_reaches_one_hundred_and_zero_for_monotonic_moves() -> None:
 def test_flat_price_series_has_neutral_rsi_and_zero_adx() -> None:
     result = add_mean_reversion_indicators(_bars(100))
     assert result.loc[99, "rsi_14"] == pytest.approx(50.0)
-    assert result.loc[99, "adx_14"] == pytest.approx(0.0)
-    assert result.loc[99, "adx_14"] < 25.0
+    assert float(result.loc[99, "adx_14"]) == pytest.approx(0.0)
+    assert float(result.loc[99, "adx_14"]) < 25.0
 
 
 def test_directional_trend_produces_adx_above_range_threshold() -> None:
@@ -103,7 +103,7 @@ def test_directional_trend_produces_adx_above_range_threshold() -> None:
     frame["low"] = close - 1.0
     frame["close"] = close
     result = add_mean_reversion_indicators(frame)
-    assert result.loc[99, "adx_14"] > 25.0
+    assert float(result.loc[99, "adx_14"]) > 25.0
 
 
 def test_entry_signal_requires_lower_touch_rsi_and_adx_all_strictly() -> None:
