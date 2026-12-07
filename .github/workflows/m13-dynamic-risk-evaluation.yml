@@ -146,7 +146,7 @@ jobs:
           PY
           git -C /tmp/granite-tsfm diff --check
           test "$(git -C /tmp/granite-tsfm diff --name-only)" = "pyproject.toml"
-          python -m pip install --no-deps /tmp/granite-tsfm
+          SETUPTOOLS_SCM_PRETEND_VERSION=0.3.12 python -m pip install --no-deps /tmp/granite-tsfm
           python -m pip install transformers==5.20.2 accelerate==1.15.0 datasets==5.2.0 fsspec==2026.9.0 pandas==2.3.3 numpy==2.5.4 scikit-learn==1.7.2 lightgbm==4.7.0 xgboost-cpu==3.4.1 pytest==9.0.3 deprecated==3.0.1 einops==0.8.2 urllib3==2.8.0
           python -m pip install pip-audit==2.10.1
           echo "M13_GRANITE_TSFm_SOURCE_COMMIT=5991892635904a1ef01d19dd63375fa577524c05" >> "$GITHUB_ENV"
