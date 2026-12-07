@@ -123,10 +123,75 @@ jobs:
           python -m pip install granite-tsfm==0.3.12 transformers==5.20.2 accelerate==1.15.0 datasets==5.2.0 fsspec==2026.9.0 pandas==2.3.3 numpy scikit-learn==1.7.2 lightgbm==4.7.0 xgboost-cpu==3.4.1 pytest==9.0.3
           python -m pip install pip-audit==2.10.1
 
-      - name: Verify pinned TTM dependencies and audit research environment
+      - name: Verify pinned CPU-only TTM runtime and build frozen audit requirements
         run: |
+          set -euo pipefail
           python -m pip check
-          pip-audit
+          python - <<'PY'
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          import torch
+
+          expected_torch_build = "2.10.0+cpu"
+          actual_torch_build = str(torch.__version__)
+          if actual_torch_build != expected_torch_build:
+              raise SystemExit(
+                  "m13_torch_build_mismatch:"
+                  + actual_torch_build
+                  + ":expected:"
+                  + expected_torch_build
+              )
+          if torch.version.cuda is not None or torch.cuda.is_available():
+              raise SystemExit("m13_cuda_runtime_forbidden")
+
+          frozen = subprocess.run(
+              [sys.executable, "-m", "pip", "freeze", "--all"],
+              check=True,
+              capture_output=True,
+              text=True,
+          )
+          requirements = []
+          saw_torch = False
+          for raw_line in frozen.stdout.splitlines():
+              line = raw_line.strip()
+              if not line or line.startswith("#"):
+                  continue
+              if "==" not in line:
+                  raise SystemExit("m13_non_pinned_audit_dependency:" + line)
+              package, version = line.split("==", 1)
+              if not package or not version:
+                  raise SystemExit("m13_invalid_frozen_dependency:" + line)
+              if package.lower().replace("_", "-") == "torch":
+                  if version != expected_torch_build:
+                      raise SystemExit("m13_torch_freeze_version_mismatch:" + version)
+                  # Audit metadata against the matching upstream release version.
+                  # The installed +cpu build is independently asserted above.
+                  line = "torch==2.10.0"
+                  saw_torch = True
+              requirements.append(line)
+
+          if not saw_torch:
+              raise SystemExit("m13_torch_missing_from_frozen_environment")
+          if len(requirements) < 10:
+              raise SystemExit("m13_frozen_audit_environment_unexpectedly_small")
+
+          audit_path = Path("/tmp/m13-audit-requirements.txt")
+          audit_path.write_text(chr(10).join(requirements) + chr(10), encoding="utf-8")
+          print(
+              "M13 frozen dependency audit set:",
+              len(requirements),
+              "packages; torch build:",
+              actual_torch_build,
+              "; PyPI advisory version: 2.10.0",
+              sep="",
+          )
+          PY
+
+      - name: Audit every frozen TTM runtime dependency without dependency resolution
+        run: |
+          pip-audit --no-deps --disable-pip --requirement /tmp/m13-audit-requirements.txt
 
       - name: Assert frozen M13 source and safety contract before model download
         run: |
