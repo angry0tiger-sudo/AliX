@@ -151,14 +151,9 @@ def calculate_metrics(
     }
 
 
-def _read_asset_source(data_dir: Path, symbol: str) -> tuple[dict[str, Any], Path, str]:
-    stem = f"{symbol.lower()}_1d"
-    csv_path = data_dir / f"{stem}.csv"
-    manifest_path = data_dir / f"{stem}.manifest.json"
-    if not csv_path.is_file() or not manifest_path.is_file():
-        raise ValueError(f"m14_asset_file_missing:{symbol}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    digest = sha256_file(csv_path)
+def _validate_asset_source_manifest(
+    manifest: Mapping[str, Any], symbol: str, digest: str
+) -> None:
     if manifest.get("csv_sha256") != digest:
         raise ValueError(f"m14_asset_sha256_mismatch:{symbol}")
     if (
@@ -171,6 +166,12 @@ def _read_asset_source(data_dir: Path, symbol: str) -> tuple[dict[str, Any], Pat
         or manifest.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
     ):
         raise ValueError(f"m14_asset_scope_mismatch:{symbol}")
+    _validate_asset_safety_manifest(manifest, symbol)
+
+
+def _validate_asset_safety_manifest(
+    manifest: Mapping[str, Any], symbol: str
+) -> None:
     if (
         manifest.get("holdout_access") is not False
         or manifest.get("posthack_access") is not False
@@ -179,8 +180,24 @@ def _read_asset_source(data_dir: Path, symbol: str) -> tuple[dict[str, Any], Pat
     if (
         manifest.get("private_api_calls") != 0
         or manifest.get("real_order_attempts") != 0
+        or manifest.get("paper_orders") != 0
+        or manifest.get("external_venue_calls") != 0
+        or manifest.get("credentials_used") is not False
     ):
         raise ValueError(f"m14_asset_safety_counts_invalid:{symbol}")
+
+
+def _read_asset_source(
+    data_dir: Path, symbol: str
+) -> tuple[dict[str, Any], Path, str]:
+    stem = f"{symbol.lower()}_1d"
+    csv_path = data_dir / f"{stem}.csv"
+    manifest_path = data_dir / f"{stem}.manifest.json"
+    if not csv_path.is_file() or not manifest_path.is_file():
+        raise ValueError(f"m14_asset_file_missing:{symbol}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    digest = sha256_file(csv_path)
+    _validate_asset_source_manifest(manifest, symbol, digest)
     return manifest, csv_path, digest
 
 
@@ -498,6 +515,26 @@ def _load_locked_preregistration(path: Path) -> tuple[dict[str, Any], dict[str, 
     return prereg, registration
 
 
+def _validate_aggregate_manifest(aggregate: Mapping[str, Any]) -> None:
+    checks = [
+        set(aggregate.get("symbols", {})) == set(SYMBOLS),
+        aggregate.get("provider") == "Nobitex public UDF history API",
+        aggregate.get("data_scope") == "PRE_HACK_ONLY",
+        aggregate.get("source_policy") == "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL",
+        aggregate.get("new_btc_capture") is False,
+        aggregate.get("holdout_access") is False,
+        aggregate.get("posthack_access") is False,
+        aggregate.get("public_api_only") is True,
+        aggregate.get("credentials_used") is False,
+        aggregate.get("private_api_calls") == 0,
+        aggregate.get("external_venue_calls") == 0,
+        aggregate.get("paper_orders") == 0,
+        aggregate.get("real_order_attempts") == 0,
+    ]
+    if not all(checks):
+        raise ValueError("m14_aggregate_manifest_scope_invalid")
+
+
 def _load_verified_market_data(
     data_dir: Path,
     btc_csv: Path,
@@ -512,16 +549,7 @@ def _load_verified_market_data(
     if aggregate_digest != expected_digest:
         raise ValueError("m14_aggregate_manifest_sha256_mismatch")
     aggregate = json.loads(aggregate_path.read_text(encoding="utf-8"))
-    if (
-        set(aggregate.get("symbols", {})) != set(SYMBOLS)
-        or aggregate.get("provider") != "Nobitex public UDF history API"
-        or aggregate.get("data_scope") != "PRE_HACK_ONLY"
-        or aggregate.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
-        or aggregate.get("new_btc_capture") is not False
-        or aggregate.get("holdout_access") is not False
-        or aggregate.get("posthack_access") is not False
-    ):
-        raise ValueError("m14_aggregate_manifest_scope_invalid")
+    _validate_aggregate_manifest(aggregate)
     panels = {symbol: _load_asset(data_dir, symbol, prereg) for symbol in SYMBOLS}
     btc_timestamps, btc_closes, btc_digest = _load_btc_benchmark(btc_csv)
     return (
@@ -757,6 +785,68 @@ def _benchmark_forward_return(
     return future / current - 1.0
 
 
+def _build_training_panel(
+    panels: Mapping[str, AssetPanel]
+) -> list[tuple[int, str, tuple[float, float, float], float, int]]:
+    training_rows: list[tuple[int, str, tuple[float, float, float], float, int]] = []
+    for symbol, panel in panels.items():
+        training_rows.extend(
+            (stamp, symbol, features, target, label_end)
+            for stamp, features, target, label_end in panel.training_rows
+        )
+    training_rows.sort(key=lambda item: (item[0], item[1]))
+    return training_rows
+
+
+def _decision_timestamps(
+    panels: Mapping[str, AssetPanel], first_common: int
+) -> list[int]:
+    common = set.intersection(*(set(panel.features) for panel in panels.values()))
+    oos_start = first_common + 365 * DAY_SECONDS
+    return [
+        stamp
+        for stamp in sorted(common)
+        if stamp >= oos_start and (stamp - first_common) % WEEK_SECONDS == 0
+    ]
+
+
+def _evaluate_decision(
+    *,
+    timestamp: int,
+    model: Pipeline,
+    panel_training: Sequence[
+        tuple[int, str, tuple[float, float, float], float, int]
+    ],
+    panels: Mapping[str, AssetPanel],
+    btc_timestamps: np.ndarray,
+    btc_closes: np.ndarray,
+    prereg: Mapping[str, Any],
+) -> tuple[dict[str, Any] | None, str | None, float | None]:
+    decision_time = timestamp + DAY_SECONDS
+    training = _matured_training_rows(panel_training, timestamp, decision_time)
+    selected, reason = _predict_top_two(
+        model=model,
+        training=training,
+        panels=panels,
+        decision_timestamp=timestamp,
+    )
+    if reason is not None:
+        return None, reason, None
+    cohort = _build_cohort(
+        selected=selected or [],
+        panels=panels,
+        decision_timestamp=timestamp,
+        stop_loss=float(prereg["portfolio"]["stop_loss"]),
+        take_profit=float(prereg["portfolio"]["take_profit"]),
+    )
+    if cohort is None:
+        return None, "execution_path_incomplete", None
+    benchmark = _benchmark_forward_return(
+        btc_timestamps, btc_closes, decision_time
+    )
+    return cohort, None, benchmark
+
+
 def _run_walk_forward(
     *,
     panels: Mapping[str, AssetPanel],
@@ -765,21 +855,8 @@ def _run_walk_forward(
     first_common: int,
     prereg: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], dict[str, int], list[float], list[int]]:
-    panel_training: list[tuple[int, str, tuple[float, float, float], float, int]] = []
-    for symbol, panel in panels.items():
-        panel_training.extend(
-            (stamp, symbol, features, target, label_end)
-            for stamp, features, target, label_end in panel.training_rows
-        )
-    panel_training.sort(key=lambda item: (item[0], item[1]))
-    oos_start = first_common + 365 * DAY_SECONDS
-    decisions = [
-        stamp
-        for stamp in sorted(
-            set.intersection(*(set(panel.features) for panel in panels.values()))
-        )
-        if stamp >= oos_start and (stamp - first_common) % WEEK_SECONDS == 0
-    ]
+    panel_training = _build_training_panel(panels)
+    decisions = _decision_timestamps(panels, first_common)
     model = Pipeline(steps=[("scale", StandardScaler()), ("ridge", Ridge(alpha=1.0))])
     cohorts: list[dict[str, Any]] = []
     skipped = {
@@ -789,33 +866,22 @@ def _run_walk_forward(
     }
     benchmark_returns: list[float] = []
     for timestamp in decisions:
-        decision_time = timestamp + DAY_SECONDS
-        training = _matured_training_rows(panel_training, timestamp, decision_time)
-        selected, reason = _predict_top_two(
+        cohort, reason, benchmark = _evaluate_decision(
+            timestamp=timestamp,
             model=model,
-            training=training,
+            panel_training=panel_training,
             panels=panels,
-            decision_timestamp=timestamp,
+            btc_timestamps=btc_timestamps,
+            btc_closes=btc_closes,
+            prereg=prereg,
         )
         if reason is not None:
             skipped[reason] += 1
             continue
-        cohort = _build_cohort(
-            selected=selected or [],
-            panels=panels,
-            decision_timestamp=timestamp,
-            stop_loss=float(prereg["portfolio"]["stop_loss"]),
-            take_profit=float(prereg["portfolio"]["take_profit"]),
-        )
-        if cohort is None:
-            skipped["execution_path_incomplete"] += 1
-            continue
-        cohorts.append(cohort)
-        benchmark_return = _benchmark_forward_return(
-            btc_timestamps, btc_closes, decision_time
-        )
-        if benchmark_return is not None:
-            benchmark_returns.append(benchmark_return)
+        if cohort is not None:
+            cohorts.append(cohort)
+        if benchmark is not None:
+            benchmark_returns.append(benchmark)
     return cohorts, skipped, benchmark_returns, decisions
 
 
