@@ -72,6 +72,36 @@ def apply_round_trip_cost(gross_return: float, cost_bps: int) -> float:
     return max(-1.0, gross_return - cost_bps / 10_000.0)
 
 
+def _validate_holding_bar(bar: Mapping[str, float]) -> tuple[float, float, float, float]:
+    opened = float(bar["open"])
+    high = float(bar["high"])
+    low = float(bar["low"])
+    close = float(bar["close"])
+    if (
+        min(opened, high, low, close) <= 0
+        or high < max(opened, close)
+        or low > min(opened, close)
+    ):
+        raise ValueError("m14_execution_ohlc_invalid")
+    return opened, high, low, close
+
+
+def _barrier_exit(
+    entry_price: float,
+    bar: Mapping[str, float],
+    stop_price: float,
+    target_price: float,
+) -> tuple[float, str] | None:
+    opened, high, low, _ = _validate_holding_bar(bar)
+    if opened <= stop_price:
+        return opened / entry_price - 1.0, "STOP_GAP"
+    if low <= stop_price:
+        return stop_price / entry_price - 1.0, "STOP"
+    if high >= target_price:
+        return target_price / entry_price - 1.0, "TAKE_PROFIT"
+    return None
+
+
 def simulate_trade(
     *,
     entry_price: float,
@@ -87,24 +117,9 @@ def simulate_trade(
     stop_price = entry_price * (1.0 - stop_loss)
     target_price = entry_price * (1.0 + take_profit)
     for bar in holding_bars:
-        opened = float(bar["open"])
-        high = float(bar["high"])
-        low = float(bar["low"])
-        close = float(bar["close"])
-        if (
-            min(opened, high, low, close) <= 0
-            or high < max(opened, close)
-            or low > min(opened, close)
-        ):
-            raise ValueError("m14_execution_ohlc_invalid")
-        if opened <= stop_price:
-            return opened / entry_price - 1.0, "STOP_GAP"
-        stop_touched = low <= stop_price
-        target_touched = high >= target_price
-        if stop_touched:
-            return stop_price / entry_price - 1.0, "STOP"
-        if target_touched:
-            return target_price / entry_price - 1.0, "TAKE_PROFIT"
+        exit_result = _barrier_exit(entry_price, bar, stop_price, target_price)
+        if exit_result is not None:
+            return exit_result
     final_open = float(holding_bars[-1].get("time_exit_open", 0.0))
     if final_open <= 0:
         raise ValueError("m14_time_exit_open_missing")
@@ -134,7 +149,9 @@ def calculate_metrics(
     }
 
 
-def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> AssetPanel:
+def _read_asset_source(
+    data_dir: Path, symbol: str
+) -> tuple[dict[str, Any], Path, str]:
     stem = f"{symbol.lower()}_1d"
     csv_path = data_dir / f"{stem}.csv"
     manifest_path = data_dir / f"{stem}.manifest.json"
@@ -154,122 +171,155 @@ def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> Asset
         or manifest.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
     ):
         raise ValueError(f"m14_asset_scope_mismatch:{symbol}")
-    if (
-        manifest.get("holdout_access") is not False
-        or manifest.get("posthack_access") is not False
-    ):
+    if manifest.get("holdout_access") is not False or manifest.get("posthack_access") is not False:
         raise ValueError(f"m14_asset_safety_manifest_invalid:{symbol}")
-    if (
-        manifest.get("private_api_calls") != 0
-        or manifest.get("real_order_attempts") != 0
-    ):
+    if manifest.get("private_api_calls") != 0 or manifest.get("real_order_attempts") != 0:
         raise ValueError(f"m14_asset_safety_counts_invalid:{symbol}")
+    return manifest, csv_path, digest
 
+
+def _read_asset_frame(csv_path: Path, symbol: str) -> tuple[pd.DataFrame, np.ndarray]:
     frame = pd.read_csv(csv_path)
     required = {"date", "open", "high", "low", "close", "volume"}
-    if not required.issubset(frame.columns) or frame.empty:
+    if not required.issubset(frame.columns):
         raise ValueError(f"m14_asset_schema_invalid:{symbol}")
     parsed = pd.to_datetime(frame["date"], utc=True, errors="raise")
     frame = frame.copy()
     frame["timestamp"] = (parsed.astype("int64") // 1_000_000_000).astype("int64")
     frame = frame.sort_values("timestamp", kind="stable").reset_index(drop=True)
-    if frame.empty:
-        if manifest.get("row_count") != 0 or manifest.get("history_days") != 0:
-            raise ValueError(f"m14_empty_asset_manifest_mismatch:{symbol}")
-        return AssetPanel(
-            symbol=symbol,
-            frame=frame,
-            timestamp_to_index={},
-            features={},
-            training_rows=(),
-            row_count=0,
-            history_days=0,
-            missing_daily_intervals=0,
-            csv_sha256=digest,
-        )
     timestamps = frame["timestamp"].astype("int64").to_numpy()
+    return frame, timestamps
+
+
+def _validate_asset_coverage(
+    frame: pd.DataFrame,
+    timestamps: np.ndarray,
+    manifest: Mapping[str, Any],
+    symbol: str,
+) -> tuple[int, int, int]:
     if len(np.unique(timestamps)) != len(timestamps):
         raise ValueError(f"m14_asset_duplicate_timestamps:{symbol}")
     if timestamps[0] < START_TIMESTAMP or timestamps[-1] + DAY_SECONDS > END_TIMESTAMP:
         raise ValueError(f"m14_asset_timestamp_out_of_prehack_bounds:{symbol}")
-    expected_candle_close = int(timestamps[-1]) + DAY_SECONDS
-    if manifest.get("end_candle_close_timestamp") != expected_candle_close:
+    expected_close = int(timestamps[-1]) + DAY_SECONDS
+    if manifest.get("end_candle_close_timestamp") != expected_close:
         raise ValueError(f"m14_asset_candle_close_manifest_mismatch:{symbol}")
-    if expected_candle_close > END_TIMESTAMP:
+    if expected_close > END_TIMESTAMP:
         raise ValueError(f"m14_daily_candle_crosses_prehack_cutoff:{symbol}")
+    missing = sum(
+        max(0, (int(right) - int(left)) // DAY_SECONDS - 1)
+        for left, right in zip(timestamps, timestamps[1:])
+    )
+    row_count = len(frame)
+    history_days = int((int(timestamps[-1]) - int(timestamps[0])) // DAY_SECONDS + 1)
+    if manifest.get("row_count") != row_count or manifest.get("history_days") != history_days:
+        raise ValueError(f"m14_asset_manifest_coverage_mismatch:{symbol}")
+    if manifest.get("missing_daily_intervals") != missing:
+        raise ValueError(f"m14_asset_manifest_gap_count_mismatch:{symbol}")
+    return row_count, history_days, int(missing)
+
+
+def _validate_asset_prices(frame: pd.DataFrame, symbol: str) -> None:
     prices = frame[["open", "high", "low", "close"]].to_numpy(dtype=float)
     volumes = frame["volume"].to_numpy(dtype=float)
     if not np.isfinite(prices).all() or not np.isfinite(volumes).all():
         raise ValueError(f"m14_asset_non_finite_values:{symbol}")
     if (prices <= 0).any() or (volumes < 0).any():
         raise ValueError(f"m14_asset_price_or_volume_invalid:{symbol}")
-    if (
-        frame["high"].to_numpy(dtype=float) < np.maximum(prices[:, 0], prices[:, 3])
-    ).any():
+    high_invalid = frame["high"].to_numpy(dtype=float) < np.maximum(
+        prices[:, 0], prices[:, 3]
+    )
+    low_invalid = frame["low"].to_numpy(dtype=float) > np.minimum(
+        prices[:, 0], prices[:, 3]
+    )
+    if high_invalid.any():
         raise ValueError(f"m14_asset_high_invariant_failed:{symbol}")
-    if (
-        frame["low"].to_numpy(dtype=float) > np.minimum(prices[:, 0], prices[:, 3])
-    ).any():
+    if low_invalid.any():
         raise ValueError(f"m14_asset_low_invariant_failed:{symbol}")
 
-    missing = int(
-        sum(
-            max(0, (int(right) - int(left)) // DAY_SECONDS - 1)
-            for left, right in zip(timestamps, timestamps[1:])
-        )
-    )
-    row_count = len(frame)
-    history_days = int((int(timestamps[-1]) - int(timestamps[0])) // DAY_SECONDS + 1)
-    if (
-        manifest.get("row_count") != row_count
-        or manifest.get("history_days") != history_days
-    ):
-        raise ValueError(f"m14_asset_manifest_coverage_mismatch:{symbol}")
-    if manifest.get("missing_daily_intervals") != missing:
-        raise ValueError(f"m14_asset_manifest_gap_count_mismatch:{symbol}")
-    if not math.isclose(
-        float(prereg["data"]["minimum_history_days_per_symbol"]), 730.0
-    ):
-        raise ValueError("m14_preregistration_minimum_history_changed")
 
+def _has_daily_window(timestamps: np.ndarray, start: int, count: int) -> bool:
+    window = timestamps[start : start + count]
+    return len(window) == count and bool(np.all(np.diff(window) == DAY_SECONDS))
+
+
+def _feature_values(
+    index: int, closes: np.ndarray, quote_turnover: np.ndarray
+) -> tuple[float, float, float]:
+    momentum = closes[index] / closes[index - 7] - 1.0
+    log_returns = np.diff(np.log(closes[index - 30 : index + 1]))
+    volatility = float(np.std(log_returns, ddof=1) * math.sqrt(365.0))
+    liquidity = float(math.log1p(float(np.sum(quote_turnover[index - 6 : index + 1]))))
+    return float(momentum), volatility, liquidity
+
+
+def _build_asset_features(
+    frame: pd.DataFrame, timestamps: np.ndarray
+) -> tuple[
+    dict[int, tuple[float, float, float]],
+    tuple[tuple[int, tuple[float, float, float], float, int], ...],
+]:
     opens = frame["open"].to_numpy(dtype=float)
-    highs = frame["high"].to_numpy(dtype=float)
-    lows = frame["low"].to_numpy(dtype=float)
     closes = frame["close"].to_numpy(dtype=float)
-    quote_turnover = closes * volumes
+    quote_turnover = closes * frame["volume"].to_numpy(dtype=float)
     features: dict[int, tuple[float, float, float]] = {}
     training_rows: list[tuple[int, tuple[float, float, float], float, int]] = []
-    for index in range(30, row_count):
-        window_stamps = timestamps[index - 30 : index + 1]
-        if not np.all(np.diff(window_stamps) == DAY_SECONDS):
+    for index in range(30, len(frame)):
+        if not _has_daily_window(timestamps, index - 30, 31):
             continue
-        momentum = closes[index] / closes[index - 7] - 1.0
-        log_returns = np.diff(np.log(closes[index - 30 : index + 1]))
-        volatility = float(np.std(log_returns, ddof=1) * math.sqrt(365.0))
-        liquidity = float(
-            math.log1p(float(np.sum(quote_turnover[index - 6 : index + 1])))
-        )
-        values = (float(momentum), volatility, liquidity)
+        values = _feature_values(index, closes, quote_turnover)
         if not all(math.isfinite(value) for value in values):
             continue
         stamp = int(timestamps[index])
         features[stamp] = values
-        future_stamps = timestamps[index : index + 9]
-        if index + 8 < row_count and np.all(np.diff(future_stamps) == DAY_SECONDS):
+        if _has_daily_window(timestamps, index, 9):
             target = float(opens[index + 8] / opens[index + 1] - 1.0)
             if math.isfinite(target):
-                training_rows.append(
-                    (stamp, values, target, int(timestamps[index + 8]))
-                )
+                training_rows.append((stamp, values, target, int(timestamps[index + 8])))
+    return features, tuple(training_rows)
 
-    _ = opens, highs, lows
+
+def _empty_asset_panel(
+    symbol: str, frame: pd.DataFrame, digest: str, manifest: Mapping[str, Any]
+) -> AssetPanel:
+    if manifest.get("row_count") != 0 or manifest.get("history_days") != 0:
+        raise ValueError(f"m14_empty_asset_manifest_mismatch:{symbol}")
+    if manifest.get("start_timestamp") is not None or manifest.get("end_timestamp") is not None:
+        raise ValueError(f"m14_empty_asset_bounds_mismatch:{symbol}")
+    return AssetPanel(
+        symbol=symbol,
+        frame=frame,
+        timestamp_to_index={},
+        features={},
+        training_rows=(),
+        row_count=0,
+        history_days=0,
+        missing_daily_intervals=0,
+        csv_sha256=digest,
+    )
+
+
+def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> AssetPanel:
+    manifest, csv_path, digest = _read_asset_source(data_dir, symbol)
+    frame, timestamps = _read_asset_frame(csv_path, symbol)
+    if frame.empty:
+        return _empty_asset_panel(symbol, frame, digest, manifest)
+    row_count, history_days, missing = _validate_asset_coverage(
+        frame, timestamps, manifest, symbol
+    )
+    _validate_asset_prices(frame, symbol)
+    if not math.isclose(
+        float(prereg["data"]["minimum_history_days_per_symbol"]), 730.0
+    ):
+        raise ValueError("m14_preregistration_minimum_history_changed")
+    features, training_rows = _build_asset_features(frame, timestamps)
     index_map = {int(stamp): index for index, stamp in enumerate(timestamps)}
     return AssetPanel(
         symbol=symbol,
         frame=frame,
         timestamp_to_index=index_map,
         features=features,
-        training_rows=tuple(training_rows),
+        training_rows=training_rows,
         row_count=row_count,
         history_days=history_days,
         missing_daily_intervals=missing,
@@ -341,43 +391,41 @@ def _execute_selected_asset(
     )
 
 
-def _evaluate_cost(
-    *,
-    cost_bps: int,
-    cohorts: list[dict[str, Any]],
-    fold_count: int = 4,
-) -> dict[str, Any]:
-    trade_returns: list[float] = []
-    cohort_returns: list[float] = []
+def _net_cohort_rows(
+    cohorts: list[dict[str, Any]], cost_bps: int
+) -> list[dict[str, Any]]:
     cohort_rows: list[dict[str, Any]] = []
     for cohort in cohorts:
         net_returns = [
             apply_round_trip_cost(float(item["gross_return"]), cost_bps)
             for item in cohort["trades"]
         ]
-        if len(net_returns) != 2:
-            continue
-        cohort_return = float(sum(net_returns) / 2.0)
-        trade_returns.extend(net_returns)
-        cohort_returns.append(cohort_return)
-        cohort_rows.append(
-            {
-                "decision_timestamp": cohort["decision_timestamp"],
-                "selected_symbols": cohort["selected_symbols"],
-                "net_trade_returns": net_returns,
-                "portfolio_return": cohort_return,
-            }
-        )
-    overall = calculate_metrics(trade_returns, cohort_returns)
+        if len(net_returns) == 2:
+            cohort_rows.append(
+                {
+                    "decision_timestamp": cohort["decision_timestamp"],
+                    "selected_symbols": cohort["selected_symbols"],
+                    "net_trade_returns": net_returns,
+                    "portfolio_return": float(sum(net_returns) / 2.0),
+                }
+            )
+    return cohort_rows
+
+
+def _fold_metrics(
+    cohort_rows: list[dict[str, Any]], fold_count: int
+) -> list[dict[str, Any]]:
     fold_size = math.ceil(len(cohort_rows) / fold_count) if cohort_rows else 0
     folds: list[dict[str, Any]] = []
     for fold_index in range(fold_count):
         start = fold_index * fold_size
         end = min(start + fold_size, len(cohort_rows))
         items = cohort_rows[start:end] if fold_size else []
-        fold_trades = [value for item in items for value in item["net_trade_returns"]]
-        fold_cohorts = [float(item["portfolio_return"]) for item in items]
         if items:
+            fold_trades = [
+                value for item in items for value in item["net_trade_returns"]
+            ]
+            fold_cohorts = [float(item["portfolio_return"]) for item in items]
             folds.append(
                 {
                     "fold": fold_index + 1,
@@ -386,32 +434,43 @@ def _evaluate_cost(
                     **calculate_metrics(fold_trades, fold_cohorts),
                 }
             )
+    return folds
+
+
+def _economic_gate_results(overall: Mapping[str, Any]) -> dict[str, bool]:
+    profit_factor = overall["net_profit_factor"]
+    return {
+        "net_profit_factor_gte_1_10": (
+            profit_factor is not None and float(profit_factor) >= 1.10
+        ),
+        "completed_asset_trades_gte_50": (
+            int(overall["completed_asset_trades"] or 0) >= 50
+        ),
+        "max_drawdown_lte_15pct": (
+            float(overall["max_drawdown"] or 0.0) <= 0.15
+        ),
+    }
+
+
+def _evaluate_cost(
+    *, cost_bps: int, cohorts: list[dict[str, Any]], fold_count: int = 4
+) -> dict[str, Any]:
+    cohort_rows = _net_cohort_rows(cohorts, cost_bps)
+    trade_returns = [
+        value for row in cohort_rows for value in row["net_trade_returns"]
+    ]
+    portfolio_returns = [float(row["portfolio_return"]) for row in cohort_rows]
+    overall = calculate_metrics(trade_returns, portfolio_returns)
     return {
         **overall,
-        "folds": folds,
-        "gate_results": {
-            "net_profit_factor_gte_1_10": (
-                overall["net_profit_factor"] is not None
-                and float(overall["net_profit_factor"]) >= 1.10
-            ),
-            "completed_asset_trades_gte_50": (
-                int(overall["completed_asset_trades"] or 0) >= 50
-            ),
-            "max_drawdown_lte_15pct": (float(overall["max_drawdown"] or 0.0) <= 0.15),
-        },
+        "folds": _fold_metrics(cohort_rows, fold_count),
+        "gate_results": _economic_gate_results(overall),
         "cohort_count": len(cohort_rows),
     }
 
 
-def run_evaluation(
-    *,
-    data_dir: Path,
-    btc_csv: Path,
-    preregistration_path: Path,
-    output_dir: Path,
-    commit_sha: str,
-) -> dict[str, Any]:
-    prereg = json.loads(preregistration_path.read_text(encoding="utf-8"))
+def _load_locked_preregistration(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    prereg = json.loads(path.read_text(encoding="utf-8"))
     registration = prereg["preregistration"]
     if registration.get("status") != "PREREGISTERED_LOCKED":
         raise ValueError("m14_preregistration_not_locked")
@@ -426,39 +485,56 @@ def run_evaluation(
         or prereg["portfolio"]["take_profit"] != 0.20
     ):
         raise ValueError("m14_barrier_config_mismatch")
+    return prereg, registration
 
+
+def _load_verified_market_data(
+    data_dir: Path,
+    btc_csv: Path,
+    prereg: Mapping[str, Any],
+) -> tuple[dict[str, AssetPanel], np.ndarray, np.ndarray, str, str, dict[str, Any]]:
     aggregate_path = data_dir / "m14_data_manifest.json"
-    aggregate_hash_path = data_dir / "m14_data_manifest.json.sha256"
-    if not aggregate_path.is_file() or not aggregate_hash_path.is_file():
+    checksum_path = data_dir / "m14_data_manifest.json.sha256"
+    if not aggregate_path.is_file() or not checksum_path.is_file():
         raise ValueError("m14_aggregate_manifest_or_checksum_missing")
     aggregate_digest = sha256_file(aggregate_path)
-    expected_aggregate_digest = aggregate_hash_path.read_text(encoding="utf-8").split()[
-        0
-    ]
-    if aggregate_digest != expected_aggregate_digest:
+    expected_digest = checksum_path.read_text(encoding="utf-8").split()[0]
+    if aggregate_digest != expected_digest:
         raise ValueError("m14_aggregate_manifest_sha256_mismatch")
-    aggregate_manifest = json.loads(aggregate_path.read_text(encoding="utf-8"))
+    aggregate = json.loads(aggregate_path.read_text(encoding="utf-8"))
     if (
-        set(aggregate_manifest.get("symbols", {})) != set(SYMBOLS)
-        or aggregate_manifest.get("provider") != "Nobitex public UDF history API"
-        or aggregate_manifest.get("data_scope") != "PRE_HACK_ONLY"
-        or aggregate_manifest.get("source_policy")
-        != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
-        or aggregate_manifest.get("new_btc_capture") is not False
-        or aggregate_manifest.get("holdout_access") is not False
-        or aggregate_manifest.get("posthack_access") is not False
+        set(aggregate.get("symbols", {})) != set(SYMBOLS)
+        or aggregate.get("provider") != "Nobitex public UDF history API"
+        or aggregate.get("data_scope") != "PRE_HACK_ONLY"
+        or aggregate.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
+        or aggregate.get("new_btc_capture") is not False
+        or aggregate.get("holdout_access") is not False
+        or aggregate.get("posthack_access") is not False
     ):
         raise ValueError("m14_aggregate_manifest_scope_invalid")
     panels = {symbol: _load_asset(data_dir, symbol, prereg) for symbol in SYMBOLS}
     btc_timestamps, btc_closes, btc_digest = _load_btc_benchmark(btc_csv)
-    common_features = set.intersection(
-        *(set(panel.features) for panel in panels.values())
+    return (
+        panels,
+        btc_timestamps,
+        btc_closes,
+        btc_digest,
+        aggregate_digest,
+        aggregate,
     )
-    ordered_common = sorted(common_features)
-    first_common = ordered_common[0] if ordered_common else None
 
-    history_report = {
-        symbol: {
+
+def _history_report(
+    data_dir: Path, panels: Mapping[str, AssetPanel]
+) -> dict[str, Any]:
+    report: dict[str, Any] = {}
+    for symbol, panel in panels.items():
+        manifest = json.loads(
+            (data_dir / f"{symbol.lower()}_1d.manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        report[symbol] = {
             "row_count": panel.row_count,
             "history_days": panel.history_days,
             "minimum_two_year_history_met": panel.history_days >= 730,
@@ -470,248 +546,357 @@ def run_evaluation(
                 int(panel.frame.iloc[-1]["timestamp"]) if panel.row_count else None
             ),
             "csv_sha256": panel.csv_sha256,
-            "request_errors": (
-                json.loads(
-                    (data_dir / f"{symbol.lower()}_1d.manifest.json").read_text(
-                        encoding="utf-8"
-                    )
-                ).get("request_errors", [])
-            ),
+            "request_errors": manifest.get("request_errors", []),
         }
-        for symbol, panel in panels.items()
-    }
-    if first_common is None:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        blocked_metrics: dict[str, Any] = {
-            "net_profit_factor": None,
-            "max_drawdown": None,
-            "completed_asset_trades": 0,
-            "completed_cohorts": 0,
-            "ending_nav_multiple": 1.0,
-            "folds": [],
-            "gate_results": {
-                "net_profit_factor_gte_1_10": False,
-                "completed_asset_trades_gte_50": False,
-                "max_drawdown_lte_15pct": False,
-            },
-            "cohort_count": 0,
-        }
-        report = {
-            "schema_version": "alix.m14.cross-sectional-momentum-report.v1",
-            "trial_id": registration["trial_id"],
-            "evaluation_status": "BLOCKED_DATA",
-            "overall_verdict": "BLOCKED_DATA",
-            "data_status": "NO_COMMON_VALID_DAILY_FEATURES",
-            "commit_sha": commit_sha,
-            "preregistration_sha256": sha256_file(preregistration_path),
-            "data_directory": str(data_dir),
-            "data_provider": "Nobitex public UDF history API only",
-            "data_scope": "PRE_HACK_ONLY",
-            "history_by_symbol": history_report,
-            "data_manifest_sha256": aggregate_digest,
-            "capture_status": aggregate_manifest.get("capture_status"),
-            "model": {
-                "estimator": "StandardScaler + Ridge",
-                "alpha": 1.0,
-                "features": list(FEATURE_COLUMNS),
-                "target": "open[t+8] / open[t+1] - 1",
-                "fit_scope": "five altcoins only; BTC excluded",
-            },
-            "portfolio": {
-                "selection": "top two of five; Long-only; equal weight",
-                "rebalance_days": 7,
-                "stop_loss": 0.10,
-                "take_profit": 0.20,
-                "benchmark_symbol": "BTCUSDT",
-                "benchmark_sha256": btc_digest,
-                "benchmark_role": "benchmark only; never ranked or held",
-                "btc_mean_forward_7d_return": None,
-                "btc_benchmark_observations": 0,
-            },
-            "common_feature_start_timestamp": None,
-            "oos_start_timestamp": None,
-            "oos_decision_count": 0,
-            "completed_cohorts": 0,
-            "skipped_decisions": {"no_common_features": 0},
-            "cost_scenarios": {"50": blocked_metrics, "90": blocked_metrics},
-            "economic_gates": {
-                "net_profit_factor_gte": 1.10,
-                "completed_asset_trades_gte": 50,
-                "max_drawdown_lte": 0.15,
-                "both_cost_scenarios_required": True,
-            },
-            "safety": {
-                "Champion": None,
-                "order_permission": False,
-                "trading_authorization": "NO-GO",
-                "private_api_calls": 0,
-                "exchange_network_calls_during_evaluation": 0,
-                "real_order_attempts": 0,
-                "paper_orders": 0,
-                "holdout_access": False,
-                "posthack_access": False,
-                "new_btc_capture": False,
-                "external_venue_access": False,
-                "paid_services_or_data": False,
-                "main_branch_modified": False,
-            },
-        }
-        report_path = output_dir / "m14_cross_sectional_report.json"
-        report_path.write_text(
-            json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
-            encoding="utf-8",
-        )
-        return report
-    if min(panel.history_days for panel in panels.values()) < 730:
-        data_status = "HISTORY_SHORTFALL"
-    else:
-        data_status = "TWO_YEAR_HISTORY_AVAILABLE"
+    return report
 
-    panel_training: list[tuple[int, str, tuple[float, float, float], float, int]] = []
+
+def _empty_cost_metrics() -> dict[str, Any]:
+    return {
+        "net_profit_factor": None,
+        "max_drawdown": None,
+        "completed_asset_trades": 0,
+        "completed_cohorts": 0,
+        "ending_nav_multiple": 1.0,
+        "folds": [],
+        "gate_results": {
+            "net_profit_factor_gte_1_10": False,
+            "completed_asset_trades_gte_50": False,
+            "max_drawdown_lte_15pct": False,
+        },
+        "cohort_count": 0,
+    }
+
+
+def _safety_report() -> dict[str, Any]:
+    return {
+        "Champion": None,
+        "order_permission": False,
+        "trading_authorization": "NO-GO",
+        "private_api_calls": 0,
+        "exchange_network_calls_during_evaluation": 0,
+        "real_order_attempts": 0,
+        "paper_orders": 0,
+        "holdout_access": False,
+        "posthack_access": False,
+        "new_btc_capture": False,
+        "external_venue_access": False,
+        "paid_services_or_data": False,
+        "main_branch_modified": False,
+    }
+
+
+def _prereg_model_report() -> dict[str, Any]:
+    return {
+        "estimator": "StandardScaler + Ridge",
+        "alpha": 1.0,
+        "features": list(FEATURE_COLUMNS),
+        "target": "open[t+8] / open[t+1] - 1",
+        "fit_scope": "five altcoins only; BTC excluded",
+    }
+
+
+def _portfolio_report(
+    btc_digest: str, benchmark_returns: Sequence[float]
+) -> dict[str, Any]:
+    return {
+        "selection": "top two of five; Long-only; equal weight",
+        "rebalance_days": 7,
+        "stop_loss": 0.10,
+        "take_profit": 0.20,
+        "benchmark_symbol": "BTCUSDT",
+        "benchmark_sha256": btc_digest,
+        "benchmark_role": "benchmark only; never ranked or held",
+        "btc_mean_forward_7d_return": (
+            float(np.mean(benchmark_returns)) if benchmark_returns else None
+        ),
+        "btc_benchmark_observations": len(benchmark_returns),
+    }
+
+
+def _write_report(output_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path = output_dir / "m14_cross_sectional_report.json"
+    report_path.write_text(
+        json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return report
+
+
+def _build_blocked_report(
+    *,
+    output_dir: Path,
+    preregistration_path: Path,
+    registration: Mapping[str, Any],
+    data_dir: Path,
+    history: dict[str, Any],
+    aggregate: Mapping[str, Any],
+    aggregate_digest: str,
+    btc_digest: str,
+) -> dict[str, Any]:
+    report = {
+        "schema_version": "alix.m14.cross-sectional-momentum-report.v1",
+        "trial_id": registration["trial_id"],
+        "evaluation_status": "BLOCKED_DATA",
+        "overall_verdict": "BLOCKED_DATA",
+        "data_status": "NO_COMMON_VALID_DAILY_FEATURES",
+        "commit_sha": "",
+        "preregistration_sha256": sha256_file(preregistration_path),
+        "data_directory": str(data_dir),
+        "data_provider": "Nobitex public UDF history API only",
+        "data_scope": "PRE_HACK_ONLY",
+        "history_by_symbol": history,
+        "data_manifest_sha256": aggregate_digest,
+        "capture_status": aggregate.get("capture_status"),
+        "model": _prereg_model_report(),
+        "portfolio": _portfolio_report(btc_digest, []),
+        "common_feature_start_timestamp": None,
+        "oos_start_timestamp": None,
+        "oos_decision_count": 0,
+        "completed_cohorts": 0,
+        "skipped_decisions": {"no_common_features": 0},
+        "cost_scenarios": {
+            "50": _empty_cost_metrics(),
+            "90": _empty_cost_metrics(),
+        },
+        "economic_gates": {
+            "net_profit_factor_gte": 1.10,
+            "completed_asset_trades_gte": 50,
+            "max_drawdown_lte": 0.15,
+            "both_cost_scenarios_required": True,
+        },
+        "safety": _safety_report(),
+    }
+    return _write_report(output_dir, report)
+
+
+def _matured_training_rows(
+    panel_training: Sequence[tuple[int, str, tuple[float, float, float], float, int]],
+    decision_timestamp: int,
+    decision_time: int,
+) -> list[tuple[int, str, tuple[float, float, float], float, int]]:
+    return [
+        item
+        for item in panel_training
+        if item[4] <= decision_time and item[0] < decision_timestamp
+    ]
+
+
+def _predict_top_two(
+    *,
+    model: Pipeline,
+    training: Sequence[tuple[int, str, tuple[float, float, float], float, int]],
+    panels: Mapping[str, AssetPanel],
+    decision_timestamp: int,
+) -> tuple[list[str] | None, str | None]:
+    if len(training) < 250:
+        return None, "training_not_ready"
+    features = [panels[symbol].features.get(decision_timestamp) for symbol in SYMBOLS]
+    if any(feature is None for feature in features):
+        return None, "missing_features"
+    x_train = np.asarray([item[2] for item in training], dtype=float)
+    y_train = np.asarray([item[3] for item in training], dtype=float)
+    if not np.isfinite(x_train).all() or not np.isfinite(y_train).all():
+        raise ValueError("m14_training_matrix_non_finite")
+    x_predict = np.asarray(features, dtype=float)
+    model.fit(x_train, y_train)
+    predictions = model.predict(x_predict)
+    scores = {
+        symbol: float(predictions[index])
+        for index, symbol in enumerate(SYMBOLS)
+    }
+    return select_top_two(scores), None
+
+
+def _build_cohort(
+    *,
+    selected: Sequence[str],
+    panels: Mapping[str, AssetPanel],
+    decision_timestamp: int,
+    stop_loss: float,
+    take_profit: float,
+) -> dict[str, Any] | None:
+    trades: list[dict[str, Any]] = []
+    for symbol in selected:
+        execution = _execute_selected_asset(
+            panels[symbol],
+            decision_timestamp,
+            stop_loss,
+            take_profit,
+        )
+        if execution is None:
+            return None
+        gross_return, exit_reason = execution
+        trades.append(
+            {
+                "symbol": symbol,
+                "gross_return": gross_return,
+                "exit_reason": exit_reason,
+            }
+        )
+    return {
+        "decision_timestamp": decision_timestamp,
+        "selected_symbols": list(selected),
+        "trades": trades,
+    }
+
+
+def _benchmark_forward_return(
+    timestamps: np.ndarray, closes: np.ndarray, decision_time: int
+) -> float | None:
+    current = _btc_close_at_or_before(timestamps, closes, decision_time)
+    future = _btc_close_at_or_before(
+        timestamps, closes, decision_time + WEEK_SECONDS
+    )
+    if current is None or future is None:
+        return None
+    return future / current - 1.0
+
+
+def _run_walk_forward(
+    *,
+    panels: Mapping[str, AssetPanel],
+    btc_timestamps: np.ndarray,
+    btc_closes: np.ndarray,
+    first_common: int,
+    prereg: Mapping[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, int], list[float], list[int]]:
+    panel_training: list[
+        tuple[int, str, tuple[float, float, float], float, int]
+    ] = []
     for symbol, panel in panels.items():
         panel_training.extend(
             (stamp, symbol, features, target, label_end)
             for stamp, features, target, label_end in panel.training_rows
         )
     panel_training.sort(key=lambda item: (item[0], item[1]))
-
+    oos_start = first_common + 365 * DAY_SECONDS
+    decisions = [
+        stamp
+        for stamp in sorted(set.intersection(*(set(panel.features) for panel in panels.values())))
+        if stamp >= oos_start and (stamp - first_common) % WEEK_SECONDS == 0
+    ]
+    model = Pipeline(
+        steps=[("scale", StandardScaler()), ("ridge", Ridge(alpha=1.0))]
+    )
     cohorts: list[dict[str, Any]] = []
     skipped = {
         "missing_features": 0,
         "training_not_ready": 0,
         "execution_path_incomplete": 0,
     }
-    oos_start = first_common + 365 * DAY_SECONDS
-    decision_timestamps = [
-        stamp
-        for stamp in ordered_common
-        if stamp >= oos_start and (stamp - first_common) % WEEK_SECONDS == 0
-    ]
     benchmark_returns: list[float] = []
-    model = Pipeline(
-        steps=[
-            ("scale", StandardScaler()),
-            ("ridge", Ridge(alpha=1.0)),
-        ]
-    )
-    for decision_timestamp in decision_timestamps:
-        decision_time = decision_timestamp + DAY_SECONDS
-        training = [
-            item
-            for item in panel_training
-            if item[4] <= decision_time and item[0] < decision_timestamp
-        ]
-        if len(training) < 250:
-            skipped["training_not_ready"] += 1
+    for timestamp in decisions:
+        decision_time = timestamp + DAY_SECONDS
+        training = _matured_training_rows(panel_training, timestamp, decision_time)
+        selected, reason = _predict_top_two(
+            model=model,
+            training=training,
+            panels=panels,
+            decision_timestamp=timestamp,
+        )
+        if reason is not None:
+            skipped[reason] += 1
             continue
-        x_train = np.asarray([item[2] for item in training], dtype=float)
-        y_train = np.asarray([item[3] for item in training], dtype=float)
-        if not np.isfinite(x_train).all() or not np.isfinite(y_train).all():
-            raise ValueError("m14_training_matrix_non_finite")
-        scores: dict[str, float] = {}
-        x_predict: list[tuple[float, float, float]] = []
-        prediction_symbols: list[str] = []
-        for symbol in SYMBOLS:
-            feature = panels[symbol].features.get(decision_timestamp)
-            if feature is None:
-                break
-            prediction_symbols.append(symbol)
-            x_predict.append(feature)
-        if len(prediction_symbols) != len(SYMBOLS):
-            skipped["missing_features"] += 1
-            continue
-        model.fit(x_train, y_train)
-        predictions = model.predict(np.asarray(x_predict, dtype=float))
-        scores = {
-            symbol: float(predictions[index])
-            for index, symbol in enumerate(prediction_symbols)
-        }
-        selected = select_top_two(scores)
-        trades: list[dict[str, Any]] = []
-        for symbol in selected:
-            execution = _execute_selected_asset(
-                panels[symbol],
-                decision_timestamp,
-                float(prereg["portfolio"]["stop_loss"]),
-                float(prereg["portfolio"]["take_profit"]),
-            )
-            if execution is None:
-                trades = []
-                break
-            gross_return, exit_reason = execution
-            trades.append(
-                {
-                    "symbol": symbol,
-                    "gross_return": gross_return,
-                    "exit_reason": exit_reason,
-                }
-            )
-        if len(trades) != 2:
+        cohort = _build_cohort(
+            selected=selected or [],
+            panels=panels,
+            decision_timestamp=timestamp,
+            stop_loss=float(prereg["portfolio"]["stop_loss"]),
+            take_profit=float(prereg["portfolio"]["take_profit"]),
+        )
+        if cohort is None:
             skipped["execution_path_incomplete"] += 1
             continue
-        cohorts.append(
-            {
-                "decision_timestamp": decision_timestamp,
-                "selected_symbols": selected,
-                "trades": trades,
-            }
+        cohorts.append(cohort)
+        benchmark_return = _benchmark_forward_return(
+            btc_timestamps, btc_closes, decision_time
         )
-        btc_current = _btc_close_at_or_before(btc_timestamps, btc_closes, decision_time)
-        btc_future = _btc_close_at_or_before(
-            btc_timestamps, btc_closes, decision_time + WEEK_SECONDS
-        )
-        if btc_current is not None and btc_future is not None:
-            benchmark_returns.append(btc_future / btc_current - 1.0)
+        if benchmark_return is not None:
+            benchmark_returns.append(benchmark_return)
+    return cohorts, skipped, benchmark_returns, decisions
 
+
+def run_evaluation(
+    *,
+    data_dir: Path,
+    btc_csv: Path,
+    preregistration_path: Path,
+    output_dir: Path,
+    commit_sha: str,
+) -> dict[str, Any]:
+    prereg, registration = _load_locked_preregistration(preregistration_path)
+    (
+        panels,
+        btc_timestamps,
+        btc_closes,
+        btc_digest,
+        aggregate_digest,
+        aggregate,
+    ) = _load_verified_market_data(data_dir, btc_csv, prereg)
+    history = _history_report(data_dir, panels)
+    common_features = set.intersection(
+        *(set(panel.features) for panel in panels.values())
+    )
+    ordered_common = sorted(common_features)
+    if not ordered_common:
+        blocked = _build_blocked_report(
+            output_dir=output_dir,
+            preregistration_path=preregistration_path,
+            registration=registration,
+            data_dir=data_dir,
+            history=history,
+            aggregate=aggregate,
+            aggregate_digest=aggregate_digest,
+            btc_digest=btc_digest,
+        )
+        blocked["commit_sha"] = commit_sha
+        return _write_report(output_dir, blocked)
+
+    first_common = ordered_common[0]
+    data_status = (
+        "HISTORY_SHORTFALL"
+        if min(panel.history_days for panel in panels.values()) < 730
+        else "TWO_YEAR_HISTORY_AVAILABLE"
+    )
+    cohorts, skipped, benchmark_returns, decisions = _run_walk_forward(
+        panels=panels,
+        btc_timestamps=btc_timestamps,
+        btc_closes=btc_closes,
+        first_common=first_common,
+        prereg=prereg,
+    )
     cost_results = {
-        str(cost): _evaluate_cost(cost_bps=cost, cohorts=cohorts) for cost in (50, 90)
+        str(cost): _evaluate_cost(cost_bps=cost, cohorts=cohorts)
+        for cost in (50, 90)
     }
     both_pass = all(
         all(result["gate_results"].values()) for result in cost_results.values()
     )
-    overall_verdict = (
-        "PASS_RESEARCH_ONLY" if both_pass else ("NO_GO" if cohorts else "BLOCKED_DATA")
-    )
-    output_dir.mkdir(parents=True, exist_ok=True)
+    verdict = "PASS_RESEARCH_ONLY" if both_pass else ("NO_GO" if cohorts else "BLOCKED_DATA")
+    oos_start = first_common + 365 * DAY_SECONDS
     report = {
         "schema_version": "alix.m14.cross-sectional-momentum-report.v1",
         "trial_id": registration["trial_id"],
         "evaluation_status": "COMPLETED" if cohorts else "BLOCKED_DATA",
-        "overall_verdict": overall_verdict,
+        "overall_verdict": verdict,
         "data_status": data_status,
         "commit_sha": commit_sha,
         "preregistration_sha256": sha256_file(preregistration_path),
         "data_directory": str(data_dir),
         "data_provider": "Nobitex public UDF history API only",
         "data_scope": "PRE_HACK_ONLY",
-        "history_by_symbol": history_report,
+        "history_by_symbol": history,
         "data_manifest_sha256": aggregate_digest,
-        "capture_status": aggregate_manifest.get("capture_status"),
+        "capture_status": aggregate.get("capture_status"),
         "common_feature_start_timestamp": first_common,
         "oos_start_timestamp": oos_start,
-        "oos_decision_count": len(decision_timestamps),
+        "oos_decision_count": len(decisions),
         "completed_cohorts": len(cohorts),
         "skipped_decisions": skipped,
-        "model": {
-            "estimator": "StandardScaler + Ridge",
-            "alpha": 1.0,
-            "features": list(FEATURE_COLUMNS),
-            "target": "open[t+8] / open[t+1] - 1",
-            "fit_scope": "five altcoins only; BTC excluded",
-        },
-        "portfolio": {
-            "selection": "top two of five; Long-only; equal weight",
-            "rebalance_days": 7,
-            "stop_loss": 0.10,
-            "take_profit": 0.20,
-            "benchmark_symbol": "BTCUSDT",
-            "benchmark_sha256": btc_digest,
-            "benchmark_role": "benchmark only; never ranked or held",
-            "btc_mean_forward_7d_return": (
-                float(np.mean(benchmark_returns)) if benchmark_returns else None
-            ),
-            "btc_benchmark_observations": len(benchmark_returns),
-        },
+        "model": _prereg_model_report(),
+        "portfolio": _portfolio_report(btc_digest, benchmark_returns),
         "cost_scenarios": cost_results,
         "economic_gates": {
             "net_profit_factor_gte": 1.10,
@@ -719,28 +904,9 @@ def run_evaluation(
             "max_drawdown_lte": 0.15,
             "both_cost_scenarios_required": True,
         },
-        "safety": {
-            "Champion": None,
-            "order_permission": False,
-            "trading_authorization": "NO-GO",
-            "private_api_calls": 0,
-            "exchange_network_calls_during_evaluation": 0,
-            "real_order_attempts": 0,
-            "paper_orders": 0,
-            "holdout_access": False,
-            "posthack_access": False,
-            "new_btc_capture": False,
-            "external_venue_access": False,
-            "paid_services_or_data": False,
-            "main_branch_modified": False,
-        },
+        "safety": _safety_report(),
     }
-    report_path = output_dir / "m14_cross_sectional_report.json"
-    report_path.write_text(
-        json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
-        encoding="utf-8",
-    )
-    return report
+    return _write_report(output_dir, report)
 
 
 def main() -> int:

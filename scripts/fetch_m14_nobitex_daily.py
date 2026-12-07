@@ -85,12 +85,7 @@ def request_public_json(params: dict[str, str]) -> dict[str, Any]:
     raise RuntimeError(f"m14_nobitex_request_failed:{last_error}") from None
 
 
-def parse_daily_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    status = payload.get("s")
-    if status == "no_data":
-        return []
-    if status != "ok":
-        raise ValueError(f"m14_nobitex_udf_status:{status}")
+def _payload_arrays(payload: dict[str, Any]) -> list[list[Any]]:
     names = ("t", "o", "h", "l", "c", "v")
     arrays: list[list[Any]] = []
     for name in names:
@@ -103,46 +98,94 @@ def parse_daily_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
         raise ValueError("m14_nobitex_array_length_mismatch")
     if lengths and next(iter(lengths)) > MAX_RESPONSE_CANDLES:
         raise ValueError("m14_nobitex_response_exceeds_documented_limit")
+    return arrays
 
-    rows: list[dict[str, Any]] = []
-    for index in range(len(arrays[0])):
-        raw_timestamp = arrays[0][index]
-        if isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, int):
-            raise ValueError("m14_nobitex_timestamp_invalid")
-        numbers: list[float] = []
-        for raw in (
-            arrays[1][index],
-            arrays[2][index],
-            arrays[3][index],
-            arrays[4][index],
-            arrays[5][index],
-        ):
-            try:
-                value = float(raw)
-            except (TypeError, ValueError):
-                raise ValueError("m14_nobitex_value_invalid") from None
-            if not math.isfinite(value):
-                raise ValueError("m14_nobitex_value_not_finite")
-            numbers.append(value)
-        opened, high, low, close, volume = numbers
-        if min(opened, high, low, close) <= 0 or volume < 0:
-            raise ValueError("m14_nobitex_price_or_volume_out_of_range")
-        if high < max(opened, close) or low > min(opened, close) or high < low:
-            raise ValueError("m14_nobitex_ohlc_invariant_failed")
-        rows.append(
-            {
-                "timestamp": raw_timestamp,
-                "date": datetime.fromtimestamp(raw_timestamp, timezone.utc)
-                .isoformat()
-                .replace("+00:00", "Z"),
-                "open": opened,
-                "high": high,
-                "low": low,
-                "close": close,
-                "volume": volume,
-            }
-        )
-    return rows
+
+def _finite_number(raw: Any) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        raise ValueError("m14_nobitex_value_invalid") from None
+    if not math.isfinite(value):
+        raise ValueError("m14_nobitex_value_not_finite")
+    return value
+
+
+def _parse_daily_row(index: int, arrays: list[list[Any]]) -> dict[str, Any]:
+    raw_timestamp = arrays[0][index]
+    if isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, int):
+        raise ValueError("m14_nobitex_timestamp_invalid")
+    numbers = [_finite_number(arrays[column][index]) for column in range(1, 6)]
+    opened, high, low, close, volume = numbers
+    if min(opened, high, low, close) <= 0 or volume < 0:
+        raise ValueError("m14_nobitex_price_or_volume_out_of_range")
+    if high < max(opened, close) or low > min(opened, close) or high < low:
+        raise ValueError("m14_nobitex_ohlc_invariant_failed")
+    return {
+        "timestamp": raw_timestamp,
+        "date": datetime.fromtimestamp(raw_timestamp, timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "open": opened,
+        "high": high,
+        "low": low,
+        "close": close,
+        "volume": volume,
+    }
+
+
+def parse_daily_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    status = payload.get("s")
+    if status == "no_data":
+        return []
+    if status != "ok":
+        raise ValueError(f"m14_nobitex_udf_status:{status}")
+    arrays = _payload_arrays(payload)
+    return [_parse_daily_row(index, arrays) for index in range(len(arrays[0]))]
+
+
+def _merge_daily_batch(
+    symbol: str,
+    rows_by_timestamp: dict[int, dict[str, Any]],
+    batch: list[dict[str, Any]],
+) -> None:
+    for row in batch:
+        stamp = int(row["timestamp"])
+        if START_TIMESTAMP <= stamp and stamp + DAY_SECONDS <= END_TIMESTAMP:
+            prior = rows_by_timestamp.get(stamp)
+            if prior is not None and prior != row:
+                raise ValueError(f"m14_conflicting_duplicate_candle:{symbol}")
+            rows_by_timestamp[stamp] = row
+
+
+def _fetch_daily_chunk(
+    symbol: str,
+    cursor: int,
+    chunk_end: int,
+    rows_by_timestamp: dict[int, dict[str, Any]],
+) -> str | None:
+    request_from = max(START_TIMESTAMP - DAY_SECONDS, cursor - 2 * DAY_SECONDS)
+    request_to = min(END_TIMESTAMP - 1, chunk_end + 2 * DAY_SECONDS)
+    params = {
+        "symbol": symbol,
+        "resolution": "D",
+        "from": str(request_from),
+        "to": str(request_to),
+    }
+    try:
+        batch = parse_daily_payload(request_public_json(params))
+        _merge_daily_batch(symbol, rows_by_timestamp, batch)
+    except (RuntimeError, ValueError) as exc:
+        return f"{cursor}:{chunk_end}:{exc}"
+    return None
+
+
+def _validate_daily_grid(symbol: str, rows: list[dict[str, Any]]) -> None:
+    timestamps = [int(row["timestamp"]) for row in rows]
+    for prior, current in zip(timestamps, timestamps[1:]):
+        delta = current - prior
+        if delta <= 0 or delta % DAY_SECONDS:
+            raise ValueError(f"m14_daily_timestamp_grid_invalid:{symbol}")
 
 
 def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -152,51 +195,20 @@ def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
     cursor = START_TIMESTAMP
     while cursor <= END_TIMESTAMP:
         chunk_end = min(cursor + chunk_seconds, END_TIMESTAMP)
-        request_from = max(START_TIMESTAMP - DAY_SECONDS, cursor - 2 * DAY_SECONDS)
-        request_to = min(END_TIMESTAMP - 1, chunk_end + 2 * DAY_SECONDS)
-        params = {
-            "symbol": symbol,
-            "resolution": "D",
-            "from": str(request_from),
-            "to": str(request_to),
-        }
-        try:
-            batch = parse_daily_payload(request_public_json(params))
-            for row in batch:
-                stamp = int(row["timestamp"])
-                if START_TIMESTAMP <= stamp and stamp + DAY_SECONDS <= END_TIMESTAMP:
-                    prior = rows_by_timestamp.get(stamp)
-                    if prior is not None and prior != row:
-                        raise ValueError("m14_conflicting_duplicate_candle")
-                    rows_by_timestamp[stamp] = row
-        except (RuntimeError, ValueError) as exc:
-            errors.append(f"{cursor}:{chunk_end}:{exc}")
+        error = _fetch_daily_chunk(symbol, cursor, chunk_end, rows_by_timestamp)
+        if error is not None:
+            errors.append(error)
         cursor = chunk_end + DAY_SECONDS
         if cursor <= END_TIMESTAMP:
             time.sleep(1.1)
     rows = [rows_by_timestamp[key] for key in sorted(rows_by_timestamp)]
-    prior_timestamp: int | None = None
-    for row in rows:
-        stamp = int(row["timestamp"])
-        if prior_timestamp is not None:
-            delta = stamp - prior_timestamp
-            if delta <= 0 or delta % DAY_SECONDS:
-                raise ValueError(f"m14_daily_timestamp_grid_invalid:{symbol}")
-        prior_timestamp = stamp
+    _validate_daily_grid(symbol, rows)
     return rows, errors
 
 
-def write_symbol(
-    output_dir: Path,
-    symbol: str,
-    rows: list[dict[str, Any]],
-    errors: list[str],
-    commit_sha: str,
-    retrieved_at: datetime,
-) -> dict[str, Any]:
-    stem = f"{symbol.lower()}_1d"
-    csv_path = output_dir / f"{stem}.csv"
-    manifest_path = output_dir / f"{stem}.manifest.json"
+def _write_symbol_csv(
+    csv_path: Path, rows: list[dict[str, Any]]
+) -> None:
     with csv_path.open("x", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(
             stream, fieldnames=("date", "open", "high", "low", "close", "volume")
@@ -213,20 +225,36 @@ def write_symbol(
                     "volume": format(float(row["volume"]), ".12g"),
                 }
             )
-    digest = sha256_file(csv_path)
-    missing = 0
-    if len(rows) > 1:
-        timestamps = [int(row["timestamp"]) for row in rows]
-        missing = sum(
-            max(0, (right - left) // DAY_SECONDS - 1)
-            for left, right in zip(timestamps, timestamps[1:])
-        )
+
+
+def _missing_interval_count(rows: list[dict[str, Any]]) -> int:
+    timestamps = [int(row["timestamp"]) for row in rows]
+    return sum(
+        max(0, (right - left) // DAY_SECONDS - 1)
+        for left, right in zip(timestamps, timestamps[1:])
+    )
+
+
+def _symbol_manifest(
+    *,
+    output_dir: Path,
+    symbol: str,
+    rows: list[dict[str, Any]],
+    errors: list[str],
+    commit_sha: str,
+    retrieved_at: datetime,
+    digest: str,
+    missing: int,
+) -> dict[str, Any]:
+    csv_path = output_dir / f"{symbol.lower()}_1d.csv"
     history_days = (
         int((int(rows[-1]["timestamp"]) - int(rows[0]["timestamp"])) // DAY_SECONDS + 1)
         if rows
         else 0
     )
-    manifest: dict[str, Any] = {
+    last_timestamp = int(rows[-1]["timestamp"]) if rows else None
+    last_close_timestamp = last_timestamp + DAY_SECONDS if last_timestamp is not None else None
+    return {
         "schema_version": SCHEMA_VERSION,
         "provider": "Nobitex public UDF history API",
         "endpoint": ENDPOINT_PATH,
@@ -239,12 +267,10 @@ def write_symbol(
         "requested_start_timestamp": START_TIMESTAMP,
         "requested_end_timestamp": END_TIMESTAMP,
         "start_timestamp": int(rows[0]["timestamp"]) if rows else None,
-        "end_timestamp": int(rows[-1]["timestamp"]) if rows else None,
-        "end_candle_close_timestamp": (
-            int(rows[-1]["timestamp"]) + DAY_SECONDS if rows else None
-        ),
+        "end_timestamp": last_timestamp,
+        "end_candle_close_timestamp": last_close_timestamp,
         "last_candle_completed_by_cutoff": (
-            bool(rows) and int(rows[-1]["timestamp"]) + DAY_SECONDS <= END_TIMESTAMP
+            last_close_timestamp is not None and last_close_timestamp <= END_TIMESTAMP
         ),
         "start_utc": rows[0]["date"] if rows else None,
         "end_utc": rows[-1]["date"] if rows else None,
@@ -270,6 +296,31 @@ def write_symbol(
         "order_permission": False,
         "trading_authorization": "NO-GO",
     }
+
+
+def write_symbol(
+    output_dir: Path,
+    symbol: str,
+    rows: list[dict[str, Any]],
+    errors: list[str],
+    commit_sha: str,
+    retrieved_at: datetime,
+) -> dict[str, Any]:
+    csv_path = output_dir / f"{symbol.lower()}_1d.csv"
+    manifest_path = output_dir / f"{symbol.lower()}_1d.manifest.json"
+    _write_symbol_csv(csv_path, rows)
+    digest = sha256_file(csv_path)
+    missing = _missing_interval_count(rows)
+    manifest = _symbol_manifest(
+        output_dir=output_dir,
+        symbol=symbol,
+        rows=rows,
+        errors=errors,
+        commit_sha=commit_sha,
+        retrieved_at=retrieved_at,
+        digest=digest,
+        missing=missing,
+    )
     manifest_path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True, allow_nan=False) + "\n",
         encoding="utf-8",
