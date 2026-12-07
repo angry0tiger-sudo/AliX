@@ -5,7 +5,7 @@
 **Branch:** research/nobitex-hf-strategy  
 **Trial ID:** M13-DYNAMIC-RISK-TTM-R2-DONCHIAN-BTCUSDT-4H-01  
 **Configuration:** config/m13/dynamic_risk_sizing_preregistration.json  
-**Configuration SHA-256:** 20aabe5984d69d2bbbdf5f767672804dfc8a12bd70ebbe1628441dd4f33223a3
+**Configuration SHA-256:** d06a1ed71d7f4043b88cba4869dd2ff1fdaa2d8215d1ef946b92db0324a71667
 
 ## 1. Context and decision
 
