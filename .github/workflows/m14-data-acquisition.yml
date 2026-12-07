@@ -3,7 +3,7 @@ name: M14 Nobitex PRE-HACK Daily Altcoin Acquisition
 on:
   push:
     branches: [research/nobitex-hf-strategy]
-    paths: [docs/research/M14_DATA_RETRY_FINAL.txt]
+    paths: [docs/research/M14_DATA_RETRY_LOCKED.txt]
 
 permissions:
   contents: read
