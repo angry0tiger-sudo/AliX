@@ -116,7 +116,7 @@ def test_4h_aggregation_uses_non_overlapping_groups_and_drops_tail() -> None:
     assert result.loc[0, "low"] == pytest.approx(frame.loc[:3, "low"].min())
     assert result.loc[0, "close"] == pytest.approx(frame.loc[3, "close"])
     assert result.loc[0, "volume"] == pytest.approx(4.0)
-    assert result.loc[0, "date"] == frame.loc[3, "date"] + pd.Timedelta(hours=1)
+    assert result.loc[0, "date"] == pd.Timestamp("2022-01-01T04:30:00Z")
     assert result.loc[1, "open"] == pytest.approx(frame.loc[4, "open"])
 
 
