@@ -454,6 +454,30 @@ def _build_replay_arrays(data: pd.DataFrame) -> ReplayArrays:
     )
 
 
+def _entry_risk_geometry(
+    entry_price: float,
+    signal_atr: float,
+    *,
+    dynamic: bool,
+    forecast: TTMForecast | None,
+) -> tuple[float, float, float] | None:
+    if dynamic and forecast is None:
+        return None
+    if dynamic and forecast is not None:
+        stop_price = dynamic_stop_price(entry_price, forecast.predicted_volatility_24h)
+        position_fraction = forecast.position_fraction
+    else:
+        stop_price = entry_price - STATIC_STOP_ATR_MULTIPLE * signal_atr
+        position_fraction = BASE_ALLOCATION_FRACTION
+    target_price = entry_price + TARGET_ATR_MULTIPLE * signal_atr
+    valid_stop = np.isfinite(stop_price) and 0.0 < stop_price < entry_price
+    valid_target = np.isfinite(target_price) and target_price > entry_price
+    valid_fraction = 0.0 < position_fraction <= 1.0
+    if not (valid_stop and valid_target and valid_fraction):
+        return None
+    return float(stop_price), float(target_price), float(position_fraction)
+
+
 def _entry_parameters(
     arrays: ReplayArrays,
     signal_index: int,
@@ -475,31 +499,20 @@ def _entry_parameters(
     ):
         return None
     forecast = forecasts.get(signal_index) if dynamic else None
-    if dynamic:
-        if forecast is None:
-            return None
-        stop_price = dynamic_stop_price(entry_price, forecast.predicted_volatility_24h)
-        position_fraction = forecast.position_fraction
-    else:
-        stop_price = entry_price - STATIC_STOP_ATR_MULTIPLE * signal_atr
-        position_fraction = BASE_ALLOCATION_FRACTION
-    target_price = entry_price + TARGET_ATR_MULTIPLE * signal_atr
-    if (
-        not np.isfinite(stop_price)
-        or not 0.0 < stop_price < entry_price
-        or not np.isfinite(target_price)
-        or target_price <= entry_price
-        or not 0.0 < position_fraction <= 1.0
-    ):
+    geometry = _entry_risk_geometry(
+        entry_price, signal_atr, dynamic=dynamic, forecast=forecast
+    )
+    if geometry is None:
         return None
+    stop_price, target_price, position_fraction = geometry
     return EntryParameters(
         signal_index=signal_index,
         entry_index=entry_index,
         entry_price=entry_price,
         signal_atr=signal_atr,
-        stop_price=float(stop_price),
-        target_price=float(target_price),
-        position_fraction=float(position_fraction),
+        stop_price=stop_price,
+        target_price=target_price,
+        position_fraction=position_fraction,
         risk_forecast=forecast,
     )
 
@@ -665,8 +678,38 @@ def _max_drawdown_percent(equity_values: list[float]) -> float:
     return float(maximum)
 
 
-def simulate_fold(
-    data: pd.DataFrame,
+def _validate_fold_request(
+    row_count: int,
+    start_index: int,
+    end_index: int,
+    round_trip_cost_bps: float,
+    initial_equity: float,
+) -> None:
+    if not 0 <= start_index < end_index <= row_count:
+        raise ValueError("m13_fold_indices_invalid")
+    if round_trip_cost_bps not in COST_SCENARIOS_BPS:
+        raise ValueError("m13_unregistered_cost_scenario")
+    if not np.isfinite(initial_equity) or initial_equity <= 0.0:
+        raise ValueError("m13_initial_equity_invalid")
+
+
+def _entry_for_fold_index(
+    arrays: ReplayArrays,
+    index: int,
+    end_index: int,
+    *,
+    dynamic: bool,
+    forecasts: dict[int, TTMForecast],
+) -> EntryParameters | None:
+    if not bool(arrays.entry_signals[index]):
+        return None
+    return _entry_parameters(
+        arrays, index, end_index, dynamic=dynamic, forecasts=forecasts
+    )
+
+
+def _run_fold_loop(
+    arrays: ReplayArrays,
     *,
     fold_id: str,
     start_index: int,
@@ -675,31 +718,15 @@ def simulate_fold(
     initial_equity: float,
     dynamic: bool,
     forecasts: dict[int, TTMForecast],
-) -> dict[str, Any]:
-    if not 0 <= start_index < end_index <= len(data):
-        raise ValueError("m13_fold_indices_invalid")
-    if round_trip_cost_bps not in COST_SCENARIOS_BPS:
-        raise ValueError("m13_unregistered_cost_scenario")
-    if not np.isfinite(initial_equity) or initial_equity <= 0.0:
-        raise ValueError("m13_initial_equity_invalid")
-
-    arrays = _build_replay_arrays(data)
+) -> tuple[list[dict[str, Any]], list[float], float]:
     half_side_cost = (round_trip_cost_bps / 2.0) / 10_000.0
     equity = float(initial_equity)
     trades: list[dict[str, Any]] = []
     equity_curve = [equity]
     index = start_index
     while index < end_index:
-        entry = (
-            _entry_parameters(
-                arrays,
-                index,
-                end_index,
-                dynamic=dynamic,
-                forecasts=forecasts,
-            )
-            if bool(arrays.entry_signals[index])
-            else None
+        entry = _entry_for_fold_index(
+            arrays, index, end_index, dynamic=dynamic, forecasts=forecasts
         )
         if entry is None:
             equity_curve.append(equity)
@@ -717,7 +744,34 @@ def simulate_fold(
         trades.append(trade)
         equity_curve.extend(marked_values)
         index = max(exit_index, index + 1)
+    return trades, equity_curve, equity
 
+
+def simulate_fold(
+    data: pd.DataFrame,
+    *,
+    fold_id: str,
+    start_index: int,
+    end_index: int,
+    round_trip_cost_bps: float,
+    initial_equity: float,
+    dynamic: bool,
+    forecasts: dict[int, TTMForecast],
+) -> dict[str, Any]:
+    _validate_fold_request(
+        len(data), start_index, end_index, round_trip_cost_bps, initial_equity
+    )
+    arrays = _build_replay_arrays(data)
+    trades, equity_curve, equity = _run_fold_loop(
+        arrays,
+        fold_id=fold_id,
+        start_index=start_index,
+        end_index=end_index,
+        round_trip_cost_bps=round_trip_cost_bps,
+        initial_equity=initial_equity,
+        dynamic=dynamic,
+        forecasts=forecasts,
+    )
     net_pnl = float(equity - initial_equity)
     profit_factor = _profit_factor(trades)
     max_drawdown = _max_drawdown_percent(equity_curve)
