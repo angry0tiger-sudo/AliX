@@ -1,1 +1,2 @@
 Retry one-time M14 daily Nobitex acquisition after workflow expression correction. Fixed five symbols, PRE-HACK cutoff, public API only, and immutable CSV/hash manifests.
+Temporary owner-authorized push trigger for the registered M14 Daily Acquisition workflow; fixed PRE-HACK altcoin-only universe.
