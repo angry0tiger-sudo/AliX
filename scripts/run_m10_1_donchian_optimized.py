@@ -104,7 +104,9 @@ def _validate_source_manifest(manifest: dict[str, Any]) -> None:
     }
     invalid = [key for key, value in expected.items() if manifest.get(key) != value]
     if invalid:
-        raise RuntimeError("m10_1_source_manifest_contract_invalid:" + ",".join(invalid))
+        raise RuntimeError(
+            "m10_1_source_manifest_contract_invalid:" + ",".join(invalid)
+        )
 
 
 def _verify_locked_inputs() -> tuple[dict[str, Any], str, str]:
