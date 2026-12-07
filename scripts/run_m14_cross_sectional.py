@@ -394,9 +394,12 @@ def _evaluate_cost(
                 overall["net_profit_factor"] is not None
                 and float(overall["net_profit_factor"]) >= 1.10
             ),
-            "completed_asset_trades_gte_50": int(overall["completed_asset_trades"])
-            >= 50,
-            "max_drawdown_lte_15pct": float(overall["max_drawdown"]) <= 0.15,
+            "completed_asset_trades_gte_50": (
+                int(overall["completed_asset_trades"] or 0) >= 50
+            ),
+            "max_drawdown_lte_15pct": (
+                float(overall["max_drawdown"] or 0.0) <= 0.15
+            ),
         },
         "cohort_count": len(cohort_rows),
     }
@@ -481,7 +484,7 @@ def run_evaluation(
     }
     if first_common is None:
         output_dir.mkdir(parents=True, exist_ok=True)
-        blocked_metrics = {
+        blocked_metrics: dict[str, Any] = {
             "net_profit_factor": None,
             "max_drawdown": None,
             "completed_asset_trades": 0,
@@ -672,7 +675,7 @@ def run_evaluation(
         "PASS_RESEARCH_ONLY" if both_pass else ("NO_GO" if cohorts else "BLOCKED_DATA")
     )
     output_dir.mkdir(parents=True, exist_ok=True)
-    report: dict[str, Any] = {
+    report = {
         "schema_version": "alix.m14.cross-sectional-momentum-report.v1",
         "trial_id": registration["trial_id"],
         "evaluation_status": "COMPLETED" if cohorts else "BLOCKED_DATA",
