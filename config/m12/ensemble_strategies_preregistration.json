@@ -1,0 +1,234 @@
+{
+  "schema_version": "alix.m12.ensemble-strategies-preregistration.v1",
+  "trial_id": "M12-ENSEMBLE-DONCHIAN-MEANREVERSION-BTCUSDT-4H-01",
+  "phase": "M12",
+  "status": "LOCKED_PREREGISTERED_NOT_YET_EVALUATED",
+  "registered_date_utc": "2026-12-07",
+  "owner_decision": "COMBINE_M10_DONCHIAN_TREND_AND_M11_MEAN_REVERSION",
+  "hypothesis": "A fixed long-only BTCUSDT 4h ensemble combining M10 Donchian(20) with the M10 ATR(14)>SMA50(ATR14) volatility filter and M11 Bollinger(20,2)+RSI14+ADX14<25 mean reversion can improve market-regime coverage and satisfy all economic gates at both registered round-trip cost scenarios.",
+  "market": {
+    "venue": "Nobitex",
+    "market_type": "SPOT",
+    "symbol": "BTCUSDT",
+    "direction": "LONG_ONLY",
+    "leverage": 1,
+    "maximum_concurrent_positions": 1,
+    "initial_equity_usdt": 1000
+  },
+  "data": {
+    "source": "EXISTING_REPOSITORY_DATA_ONLY",
+    "source_file": "data/nobitex/prehack/nobitex-btcusdt-1h.csv",
+    "source_manifest": "data/nobitex/prehack/nobitex-btcusdt-1h.manifest.json",
+    "source_csv_sha256": "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e",
+    "source_manifest_sha256": "b50fea25f30d282c2eafcb262751367e11d6490eda0d463de5926b660eaf1a26",
+    "source_manifest_scope": "PRE_HACK_NOBITEX_ONLY",
+    "source_interval": "1h",
+    "source_row_count": 31801,
+    "source_start_utc": "2021-10-31T20:30:00Z",
+    "source_end_utc": "2025-06-17T20:30:00Z",
+    "transform": "CONSECUTIVE_NON_OVERLAPPING_GROUPS_OF_FOUR_HOURLY_CANDLES_ANCHORED_AT_FIRST_SOURCE_ROW; OPEN_FIRST; HIGH_MAX; LOW_MIN; CLOSE_LAST; VOLUME_SUM; OUTPUT_TIMESTAMP_LAST_SOURCE_TIMESTAMP_PLUS_ONE_HOUR",
+    "incomplete_tail_policy": "DROP_INCOMPLETE_GROUP; NEVER_FILL_OR_INTERPOLATE",
+    "expected_4h_bars": 7950,
+    "permitted_fields": [
+      "date",
+      "open",
+      "high",
+      "low",
+      "close"
+    ],
+    "volume_usage": "NOT_USED_BY_SIGNAL_OR_SIZING",
+    "data_authority": "PUBLIC_HISTORICAL_MARKET_DATA_ONLY_NOT_ACCOUNT_ORDER_OR_FILL_TRUTH",
+    "excluded_data": [
+      "HOLDOUT",
+      "POST_HACK",
+      "PRIVATE_API",
+      "NEW_CAPTURE",
+      "OTHER_EXCHANGE_MARKET_DATA"
+    ]
+  },
+  "timeframe": {
+    "value": "4h",
+    "selection_status": "OWNER_DIRECTED_EXPERIMENTAL_CHOICE_NOT_CLAIMED_AS_PROVEN_OPTIMAL",
+    "aggregation_anchor": "FIRST_ROW_OF_LOCKED_PRE_HACK_SOURCE",
+    "source_candle_count_per_bar": 4
+  },
+  "strategy_1_trend": {
+    "parent_trial": "M10-DONCHIAN-REGIME-BTCUSDT-4H-01",
+    "entry": {
+      "channel_period_bars": 20,
+      "condition": "CLOSE_T_STRICTLY_GREATER_THAN_MAX_HIGH_OF_PREVIOUS_20_COMPLETED_4H_BARS_EXCLUDING_T",
+      "atr_filter": "WILDER_ATR14_T_STRICTLY_GREATER_THAN_TRAILING_SMA50_OF_ATR14_THROUGH_T",
+      "signal_evaluation": "CLOSED_4H_BARS_ONLY",
+      "execution": "ENTER_AT_OPEN_OF_NEXT_4H_BAR"
+    },
+    "opposite_signal": {
+      "type": "BEARISH_EXIT_CHANNEL",
+      "channel_period_bars": 10,
+      "condition": "CLOSE_T_STRICTLY_LESS_THAN_MIN_LOW_OF_PREVIOUS_10_COMPLETED_4H_BARS_EXCLUDING_T",
+      "meaning": "SELL_INTENT_FOR_CONFLICT_RESOLUTION_AND_TREND_COMPONENT_EXIT_ONLY; NEVER_OPEN_SHORT"
+    },
+    "exit": "ACTIVE_TREND_COMPONENT_CLOSE_BELOW_PREVIOUS_10_BAR_LOW_CHANNEL; EXIT_NEXT_4H_OPEN"
+  },
+  "strategy_2_mean_reversion": {
+    "parent_trial": "M11-MEAN-REVERSION-BTCUSDT-1H-01",
+    "bollinger": {
+      "period": 20,
+      "standard_deviations": 2,
+      "middle": "20_CLOSE_SIMPLE_MOVING_AVERAGE",
+      "standard_deviation": "POPULATION_STANDARD_DEVIATION_DDOF_0"
+    },
+    "rsi": {
+      "period": 14,
+      "method": "WILDER_RMA_SEEDED_BY_FIRST_14_VALID_CLOSE_CHANGES_SIMPLE_AVERAGE",
+      "flat_series_value": 50
+    },
+    "adx": {
+      "period": 14,
+      "method": "STANDARD_WILDER_DIRECTIONAL_MOVEMENT_AND_RMA",
+      "zero_directional_movement_dx": 0,
+      "range_threshold": 25
+    },
+    "entry": {
+      "condition": "LOW_T_LESS_THAN_OR_EQUAL_TO_BOLLINGER_LOWER_AND_RSI14_T_STRICTLY_LESS_THAN_30_AND_ADX14_T_STRICTLY_LESS_THAN_25",
+      "signal_evaluation": "CLOSED_4H_BARS_ONLY",
+      "execution": "ENTER_AT_OPEN_OF_NEXT_4H_BAR"
+    },
+    "exit": "ACTIVE_MEAN_REVERSION_COMPONENT_CLOSE_AT_OR_ABOVE_BOLLINGER_MIDDLE_OR_RSI14_STRICTLY_ABOVE_70; EXIT_NEXT_4H_OPEN"
+  },
+  "ensemble": {
+    "signal_resolution": [
+      {
+        "trend": "BUY",
+        "mean_reversion": "BUY",
+        "action": "BUY",
+        "size_multiple": 2
+      },
+      {
+        "trend": "BUY",
+        "mean_reversion": "NEUTRAL",
+        "action": "BUY",
+        "size_multiple": 1
+      },
+      {
+        "trend": "NEUTRAL",
+        "mean_reversion": "BUY",
+        "action": "BUY",
+        "size_multiple": 1
+      },
+      {
+        "trend": "SELL",
+        "mean_reversion": "BUY",
+        "action": "NO_TRADE_CONFLICT",
+        "size_multiple": 0
+      },
+      {
+        "trend": "SELL",
+        "mean_reversion": "NEUTRAL",
+        "action": "NO_TRADE",
+        "size_multiple": 0
+      },
+      {
+        "trend": "NEUTRAL",
+        "mean_reversion": "NEUTRAL",
+        "action": "NO_TRADE",
+        "size_multiple": 0
+      },
+      {
+        "trend": "BUY_AND_SELL",
+        "mean_reversion": "ANY",
+        "action": "NO_TRADE_CONFLICT",
+        "size_multiple": 0
+      }
+    ],
+    "signal_to_position": "ONE_COMPOSITE_POSITION_PER_EPISODE; TWO_BUY_VOTES_USE_TWICE_THE_SINGLE_VOTE_NOTIONAL",
+    "opposing_direction_definition": "M10_DONCHIAN_10_BAR_BEARISH_EXIT_SIGNAL_VERSUS_M11_MEAN_REVERSION_BUY",
+    "opposing_signals": "NO_ENTRY; NEVER_NET_SIGNALS_OR_OPEN_SHORTS",
+    "repeated_signals": "NO_PYRAMIDING; IGNORE_NEW_ENTRY_SIGNALS_WHILE_POSITION_OPEN"
+  },
+  "risk_and_execution": {
+    "stop_loss": {
+      "multiple": 2,
+      "unit": "WILDER_ATR14_AT_SIGNAL_BAR",
+      "price": "ENTRY_PRICE_MINUS_2X_SIGNAL_BAR_ATR14"
+    },
+    "take_profit": {
+      "multiple": 3,
+      "unit": "WILDER_ATR14_AT_SIGNAL_BAR",
+      "price": "ENTRY_PRICE_PLUS_3X_SIGNAL_BAR_ATR14"
+    },
+    "barrier_execution": "GAP_THROUGH_FILL_AT_BAR_OPEN; INTRABAR_TOUCH_FILL_AT_BARRIER_PRICE",
+    "same_bar_stop_and_target": "ADVERSE_FIRST_STOP_LOSS",
+    "priority": "STOP_OR_TARGET_BEFORE_CLOSE_BASED_COMPONENT_EXITS",
+    "component_exit_execution": "EXIT_AT_NEXT_4H_OPEN_AFTER_COMPLETED_SIGNAL_BAR",
+    "both_components_active_exit": "EITHER_ACTIVE_COMPONENT_EXIT_CLOSES_WHOLE_COMPOSITE_POSITION",
+    "fold_end": "FORCE_LIQUIDATE_AT_FINAL_OOS_BAR_CLOSE"
+  },
+  "position": {
+    "base_allocation_fraction_nav": 0.5,
+    "one_buy_vote_allocation": "50_PERCENT_NAV_INCLUDING_ENTRY_FEE",
+    "two_buy_vote_allocation": "100_PERCENT_NAV_INCLUDING_ENTRY_FEE",
+    "maximum_allocation_fraction_nav": 1,
+    "quantity": "ALLOCATION_DIVIDED_BY_ENTRY_PRICE_TIMES_ONE_PLUS_ENTRY_FEE",
+    "leverage": 1,
+    "long_only_spot": true,
+    "maximum_concurrent_positions": 1,
+    "pyramiding": false,
+    "trade_counting": "ONE_COMPLETED_COMPOSITE_POSITION_EPISODE_COUNTS_AS_ONE_TRADE_REGARDLESS_OF_ONE_OR_TWO_SIGNAL_VOTES"
+  },
+  "walk_forward": {
+    "method": "FIXED_RULE_CHRONOLOGICAL_WALK_FORWARD",
+    "initial_warmup_fraction": 0.2,
+    "out_of_sample_fraction": 0.8,
+    "fold_count": 4,
+    "fold_layout": "FOUR_EQUAL_SIZED_NON_OVERLAPPING_CHRONOLOGICAL_FOLDS_AFTER_INITIAL_20_PERCENT_WARMUP",
+    "fold_position_policy": "START_EACH_FOLD_FLAT; NO_POSITION_CARRIED_ACROSS_FOLDS",
+    "trade_attribution": "TRADE_ASSIGNED_TO_FOLD_CONTAINING_ITS_ENTRY",
+    "parameter_fitting": "NONE",
+    "parameter_search": "PROHIBITED",
+    "calibration_or_threshold_tuning": "PROHIBITED"
+  },
+  "execution_costs": {
+    "model": "FIXED_ROUND_TRIP_COST_APPLIED_AS_EQUAL_ENTRY_AND_EXIT_AD_VALOREM_CHARGES",
+    "scenarios_round_trip_bps": [
+      50,
+      90
+    ],
+    "per_side_bps": [
+      25,
+      45
+    ],
+    "cost_is_inclusive": true,
+    "additional_fees_or_slippage": "NONE; ALREADY_INCLUDED IN TOTAL SCENARIO",
+    "funding": "NOT_APPLICABLE_SPOT"
+  },
+  "metrics": {
+    "net_profit_factor": "SUM_OF_POSITIVE_NET_TRADE_PNL_DIVIDED_BY_ABSOLUTE_SUM_OF_NEGATIVE_NET_TRADE_PNL; NULL_WHEN_NO_NET_LOSSES",
+    "trades": "COMPLETED_OUT_OF_SAMPLE_COMPOSITE_POSITION_EPISODES; FOLD_END_LIQUIDATIONS_COUNT_AS_COMPLETED",
+    "max_drawdown": "PEAK_TO_TROUGH_PERCENTAGE_ON_MARK_TO_MARKET_EQUITY_INCLUDING_ENTRY_AND_EXIT_COSTS",
+    "stable_fold_definition": "FOLD_HAS_AT_LEAST_20_COMPLETED_TRADES_AND_POSITIVE_NET_PNL_AND_NET_PF_GREATER_THAN_1",
+    "stable_folds_role": "DIAGNOSTIC_ONLY_NOT_AN_ADDITIONAL_OWNER_ACCEPTANCE_GATE"
+  },
+  "economic_gates": {
+    "apply_separately_to_each_cost_scenario": true,
+    "net_profit_factor_minimum": 1.1,
+    "trades_minimum": 100,
+    "max_drawdown_percent_maximum": 15,
+    "pass_policy": "ALL_THREE_GATES_MUST_PASS_IN_BOTH_50_AND_90_BPS_SCENARIOS",
+    "insufficient_or_undefined_metric": "FAIL_CLOSED"
+  },
+  "scope_and_safety": {
+    "dry_run_only": true,
+    "new_capture": false,
+    "paid_services_or_data": false,
+    "network_market_data_fetch_during_evaluation": false,
+    "private_api_calls": 0,
+    "paper_orders": 0,
+    "real_order_attempts": 0,
+    "holdout_access": false,
+    "posthack_access": false,
+    "Champion": null,
+    "order_permission": false,
+    "trading_authorization": "NO-GO",
+    "main_branch_modification": false
+  }
+}
