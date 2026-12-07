@@ -205,3 +205,4 @@ jobs:
           path: .artifacts/rnda_dataset/*
           if-no-files-found: error
           retention-days: 90
+# M9.1 replay trigger only: reprocess the pinned existing artifacts; do not capture new market data.

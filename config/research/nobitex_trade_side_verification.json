@@ -39,5 +39,9 @@
   "proxy_scope": "DIAGNOSTIC_ONLY",
   "proxy_mapping_allowed_for_diagnostics_only": true,
   "proxy_assumption": "For exploratory replay only, assume public trade type=buy denotes a buyer-initiated/aggressor buy and type=sell denotes a seller-initiated/aggressor sell.",
-  "proxy_limitation": "Official Nobitex documentation does not define whether type is the aggressor or passive participant side. The inverse mapping remains plausible; no future-price inference is permitted."
+  "proxy_limitation": "Official Nobitex documentation does not define whether type is the aggressor or passive participant side. The inverse mapping remains plausible; no future-price inference is permitted.",
+  "assumption_status": "CONSERVATIVE_ASSUMPTION",
+  "assumption_recorded_at_utc": "2026-12-07",
+  "assumption_basis": "Official Nobitex public WebSocket and REST market-data documentation lists type as buy/sell but does not define whether it identifies the taker/aggressor or passive participant. For this diagnostic replay only, retain the owner-authorized direct mapping buy -> BUY_AGGRESSOR and sell -> SELL_AGGRESSOR. The inverse mapping remains plausible; this assumption is not verified source semantics.",
+  "assumption_use_limit": "DIAGNOSTIC_ONLY_NOT_CONFIRMATORY"
 }
