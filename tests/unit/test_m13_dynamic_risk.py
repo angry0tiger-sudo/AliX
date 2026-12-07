@@ -203,6 +203,7 @@ def test_open_position_mark_to_market_includes_estimated_exit_fee() -> None:
     assert marks[0] == pytest.approx(500.0 + 5.0 * 110.0 * 0.9975)
     assert marks[1] == pytest.approx(500.0 + 5.0 * 120.0 * 0.9975)
 
+
 def test_main_summarizes_baseline_and_dynamic_metrics_for_both_costs(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -276,4 +277,3 @@ def test_main_summarizes_baseline_and_dynamic_metrics_for_both_costs(
     assert summary["scenarios"]["50"]["dynamic_risk"]["MaxDD_pct"] == pytest.approx(8.2)
     assert summary["scenarios"]["90"]["baseline_m10_fixed_risk"]["Trades"] == 130
     assert summary["scenarios"]["90"]["dynamic_risk"]["NetPF"] == pytest.approx(1.08)
-
