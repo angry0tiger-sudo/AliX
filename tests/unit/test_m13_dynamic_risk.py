@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -10,6 +15,7 @@ from research.ai_ensemble.ttm_risk import (
     CONTEXT_LENGTH,
     ForecastContextOnlyDataset,
 )
+from scripts import run_m13_dynamic_risk as m13
 from scripts.run_m13_dynamic_risk import (
     BASE_ALLOCATION_FRACTION,
     DYNAMIC_STOP_MULTIPLE,
@@ -196,3 +202,76 @@ def test_open_position_mark_to_market_includes_estimated_exit_fee() -> None:
     )
     assert marks[0] == pytest.approx(500.0 + 5.0 * 110.0 * 0.9975)
     assert marks[1] == pytest.approx(500.0 + 5.0 * 120.0 * 0.9975)
+
+def test_main_summarizes_baseline_and_dynamic_metrics_for_both_costs(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    report: dict[str, Any] = {
+        "trial_id": "M13-TEST",
+        "overall_verdict": "NO_GO",
+        "scenarios": {
+            "50": {
+                "baseline_m10_fixed_risk": {
+                    "NetPF": 1.12,
+                    "MaxDD_pct": 10.1,
+                    "Trades": 144,
+                    "Stable_Folds": 4,
+                    "verdict": "GO",
+                },
+                "dynamic_risk": {
+                    "NetPF": 1.15,
+                    "MaxDD_pct": 8.2,
+                    "Trades": 140,
+                    "Stable_Folds": 4,
+                    "verdict": "GO",
+                },
+                "comparison": {"MaxDD_reduction_pct_points": 1.9},
+            },
+            "90": {
+                "baseline_m10_fixed_risk": {
+                    "NetPF": 1.01,
+                    "MaxDD_pct": 14.2,
+                    "Trades": 130,
+                    "Stable_Folds": 3,
+                    "verdict": "NO_GO",
+                },
+                "dynamic_risk": {
+                    "NetPF": 1.08,
+                    "MaxDD_pct": 11.6,
+                    "Trades": 128,
+                    "Stable_Folds": 3,
+                    "verdict": "NO_GO",
+                },
+                "comparison": {"MaxDD_reduction_pct_points": 2.6},
+            },
+        },
+        "safety": {"order_permission": False, "trading_authorization": "NO-GO"},
+    }
+
+    def fake_load_locked_source_frame() -> tuple[pd.DataFrame, dict[str, Any], str]:
+        return pd.DataFrame(), {}, "manifest-sha256"
+
+    def fake_build_report(
+        hourly_frame: pd.DataFrame,
+        manifest: dict[str, Any],
+        data_sha256: str,
+        manifest_sha256: str,
+    ) -> dict[str, Any]:
+        return report
+
+    def fake_write_report(output_path: Path, payload: dict[str, Any]) -> None:
+        return None
+
+    monkeypatch.setattr(sys, "argv", ["run_m13_dynamic_risk", "--output", "report.json"])
+    monkeypatch.setattr(m13, "load_locked_source_frame", fake_load_locked_source_frame)
+    monkeypatch.setattr(m13, "build_report", fake_build_report)
+    monkeypatch.setattr(m13, "write_report", fake_write_report)
+
+    assert m13.main() == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["scenarios"]["50"]["baseline_m10_fixed_risk"]["NetPF"] == pytest.approx(1.12)
+    assert summary["scenarios"]["50"]["dynamic_risk"]["MaxDD_pct"] == pytest.approx(8.2)
+    assert summary["scenarios"]["90"]["baseline_m10_fixed_risk"]["Trades"] == 130
+    assert summary["scenarios"]["90"]["dynamic_risk"]["NetPF"] == pytest.approx(1.08)
+

@@ -1015,7 +1015,7 @@ def main() -> int:
         "scenarios": {
             key: {
                 cost: {
-                    metric: value[cost][metric]
+                    metric: value[metric]
                     for metric in (
                         "NetPF",
                         "MaxDD_pct",
