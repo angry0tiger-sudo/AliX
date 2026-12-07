@@ -1,0 +1,1 @@
+Final M14 acquisition trigger after cutoff and manifest integrity hardening. The acquisition workflow must complete its reusable Standard CI before any public API request.

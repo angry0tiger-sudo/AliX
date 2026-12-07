@@ -431,7 +431,9 @@ def run_evaluation(
     if not aggregate_path.is_file() or not aggregate_hash_path.is_file():
         raise ValueError("m14_aggregate_manifest_or_checksum_missing")
     aggregate_digest = sha256_file(aggregate_path)
-    expected_aggregate_digest = aggregate_hash_path.read_text(encoding="utf-8").split()[0]
+    expected_aggregate_digest = aggregate_hash_path.read_text(encoding="utf-8").split()[
+        0
+    ]
     if aggregate_digest != expected_aggregate_digest:
         raise ValueError("m14_aggregate_manifest_sha256_mismatch")
     aggregate_manifest = json.loads(aggregate_path.read_text(encoding="utf-8"))
@@ -439,7 +441,8 @@ def run_evaluation(
         set(aggregate_manifest.get("symbols", {})) != set(SYMBOLS)
         or aggregate_manifest.get("provider") != "Nobitex public UDF history API"
         or aggregate_manifest.get("data_scope") != "PRE_HACK_ONLY"
-        or aggregate_manifest.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
+        or aggregate_manifest.get("source_policy")
+        != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
         or aggregate_manifest.get("new_btc_capture") is not False
         or aggregate_manifest.get("holdout_access") is not False
         or aggregate_manifest.get("posthack_access") is not False

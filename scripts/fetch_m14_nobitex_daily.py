@@ -153,7 +153,7 @@ def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
     while cursor <= END_TIMESTAMP:
         chunk_end = min(cursor + chunk_seconds, END_TIMESTAMP)
         request_from = max(START_TIMESTAMP - DAY_SECONDS, cursor - 2 * DAY_SECONDS)
-        request_to = min(END_TIMESTAMP, chunk_end + 2 * DAY_SECONDS)
+        request_to = min(END_TIMESTAMP - 1, chunk_end + 2 * DAY_SECONDS)
         params = {
             "symbol": symbol,
             "resolution": "D",

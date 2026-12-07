@@ -3,7 +3,7 @@ name: M14 Nobitex PRE-HACK Daily Altcoin Acquisition
 on:
   push:
     branches: [research/nobitex-hf-strategy]
-    paths: [docs/research/M14_DATA_RETRY.txt]
+    paths: [docs/research/M14_DATA_RETRY_FINAL.txt]
 
 permissions:
   contents: read
@@ -48,10 +48,15 @@ jobs:
       - name: Validate immutable PRE-HACK scope and two-year disclosure
         run: |
           python - <<'PY'
+          import hashlib
           import json
           from pathlib import Path
 
-          report = json.loads(Path("data/nobitex/prehack/m14/m14_data_manifest.json").read_text())
+          manifest_path = Path("data/nobitex/prehack/m14/m14_data_manifest.json")
+          checksum_path = Path("data/nobitex/prehack/m14/m14_data_manifest.json.sha256")
+          digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+          assert checksum_path.read_text().split()[0] == digest
+          report = json.loads(manifest_path.read_text())
           expected = {"ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT"}
           assert set(report["symbols"]) == expected
           assert report["data_scope"] == "PRE_HACK_ONLY"
@@ -69,7 +74,8 @@ jobs:
               assert item["provider"] == "Nobitex public UDF history API"
               assert len(item["csv_sha256"]) == 64
               assert item["start_timestamp"] is None or item["start_timestamp"] >= 1635712200
-              assert item["end_timestamp"] is None or item["end_timestamp"] <= 1750192200
+              assert item["end_timestamp"] is None or item["end_candle_close_timestamp"] <= 1750192200
+              assert item["last_candle_completed_by_cutoff"] is (item["row_count"] > 0)
               print(f"{symbol}: rows={item['row_count']}, history_days={item['history_days']}, "
                     f"two_years={item['minimum_two_year_history_met']}, "
                     f"gaps={item['missing_daily_intervals']}, sha256={item['csv_sha256']}")
