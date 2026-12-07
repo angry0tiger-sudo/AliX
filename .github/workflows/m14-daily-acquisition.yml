@@ -63,7 +63,15 @@ jobs:
           import csv
           import hashlib
           import json
+          from datetime import datetime
           from pathlib import Path
+
+          from scripts.m14_daily_time import (
+              MAX_DAILY_INTERVAL_SECONDS,
+              MIN_DAILY_INTERVAL_SECONDS,
+              daily_gap_records,
+              missing_daily_intervals,
+          )
 
           root = Path("data/nobitex/prehack/m14")
           symbols = ("ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT")
@@ -79,6 +87,8 @@ jobs:
           aggregate = json.loads(aggregate_path.read_text(encoding="utf-8"))
           assert set(aggregate["symbols"]) == set(symbols)
           assert aggregate["resolution"] == "D"
+          assert aggregate["daily_interval_min_seconds"] == MIN_DAILY_INTERVAL_SECONDS
+          assert aggregate["daily_interval_max_seconds"] == MAX_DAILY_INTERVAL_SECONDS
           assert aggregate["provider"] == "Nobitex public UDF history API"
           assert aggregate["data_scope"] == "PRE_HACK_ONLY"
           assert aggregate["requested_start_timestamp"] == start
@@ -107,6 +117,8 @@ jobs:
               assert manifest["symbol"] == symbol
               assert manifest["provider"] == "Nobitex public UDF history API"
               assert manifest["resolution"] == "D"
+              assert manifest["daily_interval_min_seconds"] == MIN_DAILY_INTERVAL_SECONDS
+              assert manifest["daily_interval_max_seconds"] == MAX_DAILY_INTERVAL_SECONDS
               assert manifest["data_scope"] == "PRE_HACK_ONLY"
               assert manifest["source_policy"] == "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
               assert manifest["csv_sha256"] == digest
@@ -122,8 +134,19 @@ jobs:
               assert manifest["row_count"] > 0, f"{symbol}_has_no_daily_candles"
 
               with csv_path.open(encoding="utf-8", newline="") as stream:
-                  row_count = sum(1 for _ in csv.DictReader(stream))
+                  csv_rows = list(csv.DictReader(stream))
+              row_count = len(csv_rows)
+              timestamps = [
+                  int(datetime.fromisoformat(row["date"].replace("Z", "+00:00")).timestamp())
+                  for row in csv_rows
+              ]
               assert row_count == manifest["row_count"]
+              assert manifest["missing_daily_intervals"] == missing_daily_intervals(timestamps)
+              assert manifest["daily_gaps"] == daily_gap_records(timestamps)
+              assert sum(
+                  gap["estimated_missing_daily_intervals"]
+                  for gap in manifest["daily_gaps"]
+              ) == manifest["missing_daily_intervals"]
               assert manifest["start_timestamp"] >= start
               assert manifest["end_candle_close_timestamp"] <= cutoff
               assert manifest["last_candle_completed_by_cutoff"] is True
@@ -134,6 +157,7 @@ jobs:
                   f"{symbol}: rows={row_count}, history_days={manifest['history_days']}, "
                   f"two_years={manifest['minimum_two_year_history_met']}, "
                   f"missing_daily_intervals={manifest['missing_daily_intervals']}, "
+                  f"out_of_tolerance_gaps={len(manifest['daily_gaps'])}, "
                   f"request_errors={len(manifest['request_errors'])}, sha256={digest}"
               )
               for error in manifest["request_errors"]:
