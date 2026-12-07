@@ -169,9 +169,7 @@ def _validate_asset_source_manifest(
     _validate_asset_safety_manifest(manifest, symbol)
 
 
-def _validate_asset_safety_manifest(
-    manifest: Mapping[str, Any], symbol: str
-) -> None:
+def _validate_asset_safety_manifest(manifest: Mapping[str, Any], symbol: str) -> None:
     if (
         manifest.get("holdout_access") is not False
         or manifest.get("posthack_access") is not False
@@ -187,9 +185,7 @@ def _validate_asset_safety_manifest(
         raise ValueError(f"m14_asset_safety_counts_invalid:{symbol}")
 
 
-def _read_asset_source(
-    data_dir: Path, symbol: str
-) -> tuple[dict[str, Any], Path, str]:
+def _read_asset_source(data_dir: Path, symbol: str) -> tuple[dict[str, Any], Path, str]:
     stem = f"{symbol.lower()}_1d"
     csv_path = data_dir / f"{stem}.csv"
     manifest_path = data_dir / f"{stem}.manifest.json"
@@ -786,7 +782,7 @@ def _benchmark_forward_return(
 
 
 def _build_training_panel(
-    panels: Mapping[str, AssetPanel]
+    panels: Mapping[str, AssetPanel],
 ) -> list[tuple[int, str, tuple[float, float, float], float, int]]:
     training_rows: list[tuple[int, str, tuple[float, float, float], float, int]] = []
     for symbol, panel in panels.items():
@@ -814,9 +810,7 @@ def _evaluate_decision(
     *,
     timestamp: int,
     model: Pipeline,
-    panel_training: Sequence[
-        tuple[int, str, tuple[float, float, float], float, int]
-    ],
+    panel_training: Sequence[tuple[int, str, tuple[float, float, float], float, int]],
     panels: Mapping[str, AssetPanel],
     btc_timestamps: np.ndarray,
     btc_closes: np.ndarray,
@@ -841,9 +835,7 @@ def _evaluate_decision(
     )
     if cohort is None:
         return None, "execution_path_incomplete", None
-    benchmark = _benchmark_forward_return(
-        btc_timestamps, btc_closes, decision_time
-    )
+    benchmark = _benchmark_forward_return(btc_timestamps, btc_closes, decision_time)
     return cohort, None, benchmark
 
 
