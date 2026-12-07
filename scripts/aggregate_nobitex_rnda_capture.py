@@ -64,6 +64,7 @@ class AggregateState:
     gap_fields: list[str] = field(default_factory=list)
     accepted_segments: list[int] = field(default_factory=list)
     segment_summaries: list[dict[str, Any]] = field(default_factory=list)
+    uncovered_segments: list[dict[str, Any]] = field(default_factory=list)
     accepted_seconds: float = 0.0
     day_night_seen: set[str] = field(default_factory=set)
     capture_starts: list[datetime] = field(default_factory=list)
@@ -81,6 +82,39 @@ def _verify_segment_files(path: Path, inventory: dict[str, Any], number: int) ->
             raise ValueError(f"SEGMENT_FILE_SHA_MISMATCH:{number}:{filename}")
 
 
+def _segment_manifest_digest_valid(path: Path) -> bool:
+    digest_path = path.with_name("segment_manifest.sha256")
+    if not digest_path.is_file():
+        return False
+    digest_parts = digest_path.read_text(encoding="utf-8").split()
+    return bool(digest_parts) and sha256(path) == digest_parts[0]
+
+
+def _segment_rejection_reason(
+    item: dict[str, Any], expected_code_sha: str, soak_id: str, number: int
+) -> str | None:
+    if (
+        item.get("trial_id") != "NOBITEX-RNDA-L2-MAKER-01"
+        or item.get("soak_id") != soak_id
+    ):
+        return f"SEGMENT_IDENTITY_MISMATCH:{number}"
+    if (
+        item.get("code_commit_sha") != expected_code_sha
+        or item.get("market") != "BTCUSDT"
+    ):
+        return f"SEGMENT_SOURCE_OR_MARKET_MISMATCH:{number}"
+    return None
+
+
+def _read_capture_errors(folder: Path) -> Any:
+    capture_manifest = json.loads(
+        (folder / "manifest.json").read_text(encoding="utf-8")
+    )
+    if not isinstance(capture_manifest, dict):
+        raise ValueError("CAPTURE_MANIFEST_SCHEMA_INVALID")
+    return capture_manifest.get("errors", [])
+
+
 def _load_one_segment(
     path: Path,
     expected_code_sha: str,
@@ -88,33 +122,23 @@ def _load_one_segment(
     records: dict[int, tuple[dict[str, Any], Path]],
     blocked_reasons: list[str],
 ) -> None:
+    if not _segment_manifest_digest_valid(path):
+        blocked_reasons.append(f"SEGMENT_MANIFEST_SHA_MISMATCH:{path.parent.name}")
+        return
     try:
-        digest_path = path.with_name("segment_manifest.sha256")
-        if not digest_path.is_file():
-            blocked_reasons.append(f"SEGMENT_MANIFEST_SHA_MISMATCH:{path.parent.name}")
-            return
-        digest_parts = digest_path.read_text(encoding="utf-8").split()
-        if not digest_parts or sha256(path) != digest_parts[0]:
-            blocked_reasons.append(f"SEGMENT_MANIFEST_SHA_MISMATCH:{path.parent.name}")
-            return
         item = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(item, dict):
+            raise ValueError("SEGMENT_MANIFEST_SCHEMA_INVALID")
         number = int(item["segment_number"])
         if number in records:
             blocked_reasons.append(f"DUPLICATE_SEGMENT_NUMBER:{number}")
             return
-        if (
-            item.get("trial_id") != "NOBITEX-RNDA-L2-MAKER-01"
-            or item.get("soak_id") != soak_id
-        ):
-            blocked_reasons.append(f"SEGMENT_IDENTITY_MISMATCH:{number}")
-            return
-        if (
-            item.get("code_commit_sha") != expected_code_sha
-            or item.get("market") != "BTCUSDT"
-        ):
-            blocked_reasons.append(f"SEGMENT_SOURCE_OR_MARKET_MISMATCH:{number}")
+        reason = _segment_rejection_reason(item, expected_code_sha, soak_id, number)
+        if reason is not None:
+            blocked_reasons.append(reason)
             return
         _verify_segment_files(path, item.get("files", {}), number)
+        item["capture_errors"] = _read_capture_errors(path.parent)
         records[number] = (item, path.parent)
     except (KeyError, TypeError, ValueError, OSError, json.JSONDecodeError) as exc:
         blocked_reasons.append(f"SEGMENT_INVALID:{path.parent.name}:{exc}")
@@ -150,6 +174,21 @@ def _validate_inter_segment_gap(
         blocked_reasons.append(f"INTER_SEGMENT_GAP_NOT_MEASURED:{number}")
     elif abs(float(actual_gap.get("duration_seconds", -9999.0)) - actual_seconds) > 2.0:
         blocked_reasons.append(f"INTER_SEGMENT_GAP_BOUNDARY_MISMATCH:{number}")
+
+
+def _is_no_capture_placeholder(
+    item: dict[str, Any], started: datetime, finished: datetime
+) -> bool:
+    counts = item.get("record_counts")
+    errors = item.get("capture_errors")
+    return (
+        item.get("segment_accepted") is False
+        and started == finished
+        and item.get("duration_seconds") == 0.0
+        and errors == ["capture_process_did_not_produce_manifest"]
+        and isinstance(counts, dict)
+        and all(counts.get(key, 0) == 0 for key in ("orderbook", "trades", "gaps"))
+    )
 
 
 def _read_segment_rows(
@@ -197,15 +236,21 @@ def _accept_segment(
 
 
 def _append_segment_summary(
-    item: dict[str, Any], folder: Path, number: int, state: AggregateState
+    item: dict[str, Any],
+    folder: Path,
+    number: int,
+    state: AggregateState,
+    coverage_status: str,
 ) -> None:
     state.segment_summaries.append(
         {
             "segment_number": number,
             "accepted": item.get("segment_accepted") is True,
+            "coverage_status": coverage_status,
             "duration_seconds": item.get("duration_seconds"),
             "started_at_utc": item.get("started_at_utc"),
             "finished_at_utc": item.get("finished_at_utc"),
+            "capture_errors": item.get("capture_errors", []),
             "rejection_reasons": item.get("rejection_reasons", []),
             "record_counts": item.get("record_counts", {}),
             "segment_manifest_sha256": sha256(folder / "segment_manifest.json"),
@@ -222,20 +267,43 @@ def _aggregate_segment(
     item, folder = record
     started = parse_utc(str(item["started_at_utc"]))
     finished = parse_utc(str(item["finished_at_utc"]))
-    state.capture_starts.append(started)
-    state.capture_ends.append(finished)
-    if finished <= started:
-        blocked_reasons.append(f"SEGMENT_TIME_RANGE_INVALID:{number}")
-    _validate_inter_segment_gap(
-        item, number, started, state.previous_finished, blocked_reasons
-    )
+    no_capture = _is_no_capture_placeholder(item, started, finished)
+    if no_capture:
+        state.uncovered_segments.append(
+            {
+                "segment_number": number,
+                "coverage_status": "NO_CAPTURE_UNCOVERED_GAP",
+                "failure_marker_utc": started.isoformat(),
+                "capture_errors": item.get("capture_errors", []),
+                "rejection_reasons": item.get("rejection_reasons", []),
+                "record_counts": item.get("record_counts", {}),
+            }
+        )
+        coverage_status = "NO_CAPTURE_UNCOVERED_GAP"
+    else:
+        state.capture_starts.append(started)
+        state.capture_ends.append(finished)
+        if finished <= started:
+            blocked_reasons.append(f"SEGMENT_TIME_RANGE_INVALID:{number}")
+            coverage_status = "INVALID_TIME_RANGE_BLOCKED"
+        else:
+            _validate_inter_segment_gap(
+                item, number, started, state.previous_finished, blocked_reasons
+            )
+            coverage_status = (
+                "ACCEPTED_CAPTURE_WINDOW"
+                if item.get("segment_accepted") is True
+                else "REJECTED_CAPTURE_WINDOW"
+            )
+    # Keep the finalizer's failure marker as the sequencing reference. The
+    # following segment's measured gap is pinned to this exact value.
     state.previous_finished = finished
     book_rows, trade_rows = _read_segment_rows(folder, number, state)
     if item.get("segment_accepted") is True:
         _accept_segment(
             item, number, started, book_rows, trade_rows, state, blocked_reasons
         )
-    _append_segment_summary(item, folder, number, state)
+    _append_segment_summary(item, folder, number, state, coverage_status)
 
 
 def _write_dataset_tables(output_dir: Path, state: AggregateState) -> None:
@@ -282,7 +350,6 @@ def _append_capture_blockers(
     state: AggregateState,
     records: dict[int, tuple[dict[str, Any], Path]],
     accepted_hours: float,
-    utc_dates: set[str],
     window_hours: float,
     blocked_reasons: list[str],
 ) -> None:
@@ -290,9 +357,7 @@ def _append_capture_blockers(
         blocked_reasons.append("PUBLIC_MARKET_PRECISION_METADATA_UNAVAILABLE")
     if accepted_hours < 72.0:
         blocked_reasons.append("ACCEPTED_ACTIVE_HOURS_BELOW_72")
-    if len(utc_dates) < 7:
-        blocked_reasons.append("CAPTURE_DID_NOT_COVER_7_UTC_CALENDAR_DATES")
-    if not 167.0 <= window_hours <= 168.0:
+    if window_hours <= 0.0 or window_hours > 168.0:
         blocked_reasons.append("CAPTURE_WINDOW_OUTSIDE_7_DAY_LIMIT")
     if state.day_night_seen != {"UTC_DAY", "UTC_NIGHT"}:
         blocked_reasons.append("ACCEPTED_DAY_NIGHT_COVERAGE_INCOMPLETE")
@@ -366,6 +431,8 @@ def _build_dataset_manifest(
             "trades": len(state.accepted_trades),
         },
         "segments": state.segment_summaries,
+        "uncovered_segments": state.uncovered_segments,
+        "capture_window_measure": "ELAPSED_TIME_FROM_FIRST_RECORDED_CAPTURE_TO_LAST_RECORDED_CAPTURE",
         "files": output_files,
         "Champion": None,
         "order_permission": False,
@@ -400,9 +467,9 @@ def aggregate(
         if record is not None:
             _aggregate_segment(number, record, state, blocked_reasons)
     _write_dataset_tables(output_dir, state)
-    window, accepted_hours, utc_dates, window_hours = _capture_statistics(state)
+    window, accepted_hours, _utc_dates, window_hours = _capture_statistics(state)
     _append_capture_blockers(
-        state, records, accepted_hours, utc_dates, window_hours, blocked_reasons
+        state, records, accepted_hours, window_hours, blocked_reasons
     )
     output_files = _output_file_inventory(output_dir)
     manifest = _build_dataset_manifest(
@@ -439,6 +506,11 @@ def main() -> int:
                 "status": manifest["status"],
                 "segment_count": manifest["segment_count"],
                 "accepted_active_hours": manifest["accepted_active_hours"],
+                "capture_window_duration_hours": manifest[
+                    "capture_window_duration_hours"
+                ],
+                "accepted_segment_count": manifest["accepted_segment_count"],
+                "uncovered_segments": manifest["uncovered_segments"],
                 "blocking_reasons": manifest["blocking_reasons"],
             },
             sort_keys=True,

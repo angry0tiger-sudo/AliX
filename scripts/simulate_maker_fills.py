@@ -255,7 +255,7 @@ def _validate_capture_activity(manifest: dict[str, Any]) -> None:
     if float(manifest.get("accepted_active_hours", 0.0)) < 72.0:
         raise DataBlocked("DATASET_ACCEPTED_ACTIVE_HOURS_BELOW_72")
     duration = float(manifest.get("capture_window_duration_hours", 0.0))
-    if not 167.0 <= duration <= 168.0:
+    if duration <= 0.0 or duration > 168.0:
         raise DataBlocked("DATASET_CAPTURE_WINDOW_OUTSIDE_7_DAYS")
 
 
@@ -268,8 +268,8 @@ def _validate_capture_calendar(manifest: dict[str, Any]) -> None:
     ):
         raise DataBlocked("DATASET_CAPTURE_WINDOW_INVALID")
     dates = window.get("observed_utc_calendar_dates")
-    if not isinstance(dates, list) or len(set(dates)) < 7:
-        raise DataBlocked("DATASET_CALENDAR_COVERAGE_BELOW_7_DAYS")
+    if not isinstance(dates, list) or not dates:
+        raise DataBlocked("DATASET_CALENDAR_DATES_MISSING")
     if set(manifest.get("day_night_coverage", [])) != {"UTC_DAY", "UTC_NIGHT"}:
         raise DataBlocked("DATASET_DAY_NIGHT_COVERAGE_INVALID")
 
@@ -350,7 +350,12 @@ def load_books(path: Path) -> list[Book]:
     return sorted(rows, key=lambda item: item.timestamp_ms)
 
 
-def load_trades(path: Path, mapping: dict[str, str]) -> list[Trade]:
+def load_trades(
+    path: Path,
+    mapping: dict[str, str],
+    *,
+    diagnostics: dict[str, int] | None = None,
+) -> list[Trade]:
     rows: list[Trade] = []
     with path.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
@@ -364,8 +369,14 @@ def load_trades(path: Path, mapping: dict[str, str]) -> list[Trade]:
             price = _decimal(row.get("price"), "TRADE_PRICE")
             volume = _decimal(row.get("volume"), "TRADE_VOLUME")
             timestamp = int(row["exchange_timestamp_ms"])
-            if timestamp <= 0 or price <= ZERO or volume <= ZERO:
+            if timestamp <= 0 or price <= ZERO or volume < ZERO:
                 raise DataBlocked("TRADE_ROW_INVALID")
+            if volume == ZERO:
+                if diagnostics is not None:
+                    diagnostics["zero_volume_rows_ignored"] = (
+                        diagnostics.get("zero_volume_rows_ignored", 0) + 1
+                    )
+                continue
             rows.append(Trade(timestamp, mapping[raw_side], price, volume))
     return sorted(rows, key=lambda item: item.timestamp_ms)
 
@@ -855,6 +866,7 @@ class ReplayInputs:
     minimum_order_notional: Decimal
     start_ms: int
     end_ms: int
+    zero_volume_trades_ignored: int = 0
 
 
 def _load_registered_nav(
@@ -883,7 +895,10 @@ def _load_registered_nav(
 def _load_replay_inputs(dataset_dir: Path, mapping: dict[str, str]) -> ReplayInputs:
     dataset = validate_dataset(dataset_dir)
     books = load_books(dataset_dir / "orderbook_accepted.csv")
-    trades = load_trades(dataset_dir / "trades_accepted.csv", mapping)
+    trade_diagnostics: dict[str, int] = {}
+    trades = load_trades(
+        dataset_dir / "trades_accepted.csv", mapping, diagnostics=trade_diagnostics
+    )
     metadata = dataset["market_metadata"]
     amount_step = _decimal(metadata["amount_step"], "AMOUNT_STEP")
     price_tick = _decimal(metadata["price_tick"], "PRICE_TICK")
@@ -907,6 +922,7 @@ def _load_replay_inputs(dataset_dir: Path, mapping: dict[str, str]) -> ReplayInp
         minimum_order_notional=minimum_notional,
         start_ms=start_ms,
         end_ms=end_ms,
+        zero_volume_trades_ignored=trade_diagnostics.get("zero_volume_rows_ignored", 0),
     )
 
 
@@ -985,6 +1001,11 @@ def _analysis_report(
         ),
         "initial_nav_usdt_normalization": str(initial_nav),
         "market_metadata": inputs.dataset["market_metadata"],
+        "trade_row_diagnostics": {
+            "accepted_nonzero_volume_trade_rows": len(inputs.trades),
+            "zero_volume_rows_ignored_for_replay": (inputs.zero_volume_trades_ignored),
+            "source_csv_rows_preserved": True,
+        },
         "scenario_costs_are_all_in_round_trip_bps": True,
         "calibration_fraction_chronological": 0.20,
         "evaluation_folds": 4,

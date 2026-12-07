@@ -45,7 +45,7 @@ def test_aggregator_emits_data_blocked_manifest_when_segments_are_missing(
     assert manifest["posthack_access"] is False
 
 
-def test_aggregator_accepts_84_synthetic_manifest_complete_segments(
+def test_aggregator_accepts_84_artifacts_with_one_explicit_missing_capture_gap(
     tmp_path: Path,
 ) -> None:
     input_dir = tmp_path / "segments"
@@ -79,7 +79,10 @@ def test_aggregator_accepts_84_synthetic_manifest_complete_segments(
         started = datetime(2026, 11, 20, tzinfo=timezone.utc) + timedelta(
             hours=2 * (number - 1)
         )
-        finished = started + timedelta(minutes=110)
+        if number >= 59:
+            started -= timedelta(minutes=110)
+        is_no_capture = number == 58
+        finished = started if is_no_capture else started + timedelta(minutes=110)
         event_timestamp = str(int(started.timestamp() * 1000))
         book_row = [
             started.isoformat(),
@@ -100,27 +103,40 @@ def test_aggregator_accepts_84_synthetic_manifest_complete_segments(
             "0.1",
             str(number),
         ]
+        if is_no_capture:
+            book_rows: list[list[str]] = []
+            trade_rows: list[list[str]] = []
+        else:
+            book_rows = [book_row]
+            trade_rows = [trade_row]
         for filename, fields, rows in (
-            ("orderbook.csv", book_fields, [book_row]),
-            ("trades.csv", trade_fields, [trade_row]),
+            ("orderbook.csv", book_fields, book_rows),
+            ("trades.csv", trade_fields, trade_rows),
             ("gaps.csv", gap_fields, []),
         ):
             with (folder / filename).open("w", encoding="utf-8", newline="") as handle:
                 writer = csv.writer(handle)
                 writer.writerow(fields)
                 writer.writerows(rows)
-        (folder / "manifest.json").write_text("{}\n", encoding="utf-8")
+        raw_capture_manifest = (
+            {"errors": ["capture_process_did_not_produce_manifest"]}
+            if is_no_capture
+            else {}
+        )
+        (folder / "manifest.json").write_text(
+            json.dumps(raw_capture_manifest) + "\n", encoding="utf-8"
+        )
         files = {}
         for filename in ("orderbook.csv", "trades.csv", "gaps.csv", "manifest.json"):
             path = folder / filename
             files[filename] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         gap_record: dict[str, object] = {"status": "FIRST_SEGMENT"}
-        if previous_finished is not None:
+        if previous_finished is not None and not is_no_capture:
             gap_record = {
                 "status": "MEASURED",
                 "start_utc": previous_finished.isoformat(),
                 "end_utc": started.isoformat(),
-                "duration_seconds": 600.0,
+                "duration_seconds": (started - previous_finished).total_seconds(),
             }
         record = {
             "trial_id": "NOBITEX-RNDA-L2-MAKER-01",
@@ -129,18 +145,38 @@ def test_aggregator_accepts_84_synthetic_manifest_complete_segments(
             "expected_segment_count": 84,
             "code_commit_sha": expected_sha,
             "market": "BTCUSDT",
-            "market_metadata": {
-                "symbol": "BTCUSDT",
-                "amount_step": "0.000001",
-                "price_tick": "0.01",
-                "minimum_order_notional_usdt": "11",
-            },
+            "market_metadata": (
+                None
+                if is_no_capture
+                else {
+                    "symbol": "BTCUSDT",
+                    "amount_step": "0.000001",
+                    "price_tick": "0.01",
+                    "minimum_order_notional_usdt": "11",
+                }
+            ),
             "started_at_utc": started.isoformat(),
             "finished_at_utc": finished.isoformat(),
-            "duration_seconds": 6600.0,
-            "segment_accepted": True,
+            "duration_seconds": 0.0 if is_no_capture else 6600.0,
+            "segment_accepted": not is_no_capture,
+            "rejection_reasons": (
+                [
+                    "PUBLIC_MARKET_PRECISION_METADATA_MISSING",
+                    "CAPTURE_DURATION_OUTSIDE_110_TO_111_MINUTES",
+                    "ORDERBOOK_RECORDS_MISSING",
+                    "WEBSOCKET_TRADE_RECORDS_MISSING",
+                    "CAPTURE_ERRORS_PRESENT",
+                    "INTER_SEGMENT_GAP_NOT_MEASURED",
+                ]
+                if is_no_capture
+                else []
+            ),
             "inter_segment_gap": gap_record,
-            "record_counts": {"orderbook": 1, "trades": 1, "gaps": 0},
+            "record_counts": (
+                {"orderbook": 0, "trades": 0, "gaps": 0}
+                if is_no_capture
+                else {"orderbook": 1, "trades": 1, "gaps": 0}
+            ),
             "files": files,
         }
         raw = json.dumps(record, sort_keys=True).encode()
@@ -155,7 +191,27 @@ def test_aggregator_accepts_84_synthetic_manifest_complete_segments(
 
     assert result["status"] == "DATA_READY"
     assert result["segment_count"] == 84
-    assert result["accepted_segment_count"] == 84
-    assert result["accepted_active_hours"] == 154.0
-    assert result["capture_window_duration_hours"] == 167.833333
+    assert result["accepted_segment_count"] == 83
+    assert result["accepted_segment_numbers"][57] == 59
+    assert result["accepted_active_hours"] == 152.166667
+    assert result["capture_window_duration_hours"] == 166.0
     assert result["day_night_coverage"] == ["UTC_DAY", "UTC_NIGHT"]
+    assert result["uncovered_segments"] == [
+        {
+            "segment_number": 58,
+            "coverage_status": "NO_CAPTURE_UNCOVERED_GAP",
+            "failure_marker_utc": (
+                datetime(2026, 11, 20, tzinfo=timezone.utc) + timedelta(hours=114)
+            ).isoformat(),
+            "capture_errors": ["capture_process_did_not_produce_manifest"],
+            "rejection_reasons": [
+                "PUBLIC_MARKET_PRECISION_METADATA_MISSING",
+                "CAPTURE_DURATION_OUTSIDE_110_TO_111_MINUTES",
+                "ORDERBOOK_RECORDS_MISSING",
+                "WEBSOCKET_TRADE_RECORDS_MISSING",
+                "CAPTURE_ERRORS_PRESENT",
+                "INTER_SEGMENT_GAP_NOT_MEASURED",
+            ],
+            "record_counts": {"orderbook": 0, "trades": 0, "gaps": 0},
+        }
+    ]

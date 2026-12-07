@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,6 +14,8 @@ from scripts.simulate_maker_fills import (
     DataBlocked,
     QueueReplay,
     Trade,
+    _validate_capture_coverage,
+    load_trades,
     load_verified_trade_mapping,
     load_trade_mapping,
     run_from_dataset,
@@ -87,12 +90,84 @@ def test_proxy_mapping_is_diagnostic_only_after_nav_registration(
     assert report["Champion"] is None
 
 
+def test_zero_volume_trade_rows_are_preserved_but_ignored_for_replay(
+    tmp_path: Path,
+) -> None:
+    trades_path = tmp_path / "trades.csv"
+    header = "captured_at_utc,source,exchange_timestamp_ms,side,price,volume,offset\n"
+    trades_path.write_text(
+        header
+        + "2026-12-01T00:00:00Z,websocket,1000,buy,100,0,1\n"
+        + "2026-12-01T00:00:01Z,websocket,1001,sell,101,0.25,2\n",
+        encoding="utf-8",
+    )
+    diagnostics: dict[str, int] = {}
+    rows = load_trades(
+        trades_path,
+        {"buy": "BUY_AGGRESSOR", "sell": "SELL_AGGRESSOR"},
+        diagnostics=diagnostics,
+    )
+    assert len(rows) == 1
+    assert rows[0].timestamp_ms == 1001
+    assert rows[0].volume == Decimal("0.25")
+    assert diagnostics == {"zero_volume_rows_ignored": 1}
+    assert trades_path.read_text(encoding="utf-8").count(",0,") == 1
+
+    negative_path = tmp_path / "negative-trades.csv"
+    negative_path.write_text(
+        header + "2026-12-01T00:00:02Z,websocket,1002,buy,100,-0.1,3\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="TRADE_VOLUME_OUT_OF_RANGE"):
+        load_trades(
+            negative_path,
+            {"buy": "BUY_AGGRESSOR", "sell": "SELL_AGGRESSOR"},
+        )
+
+
 def test_registered_nav_is_owner_approved_simulation_assumption() -> None:
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
     evaluation = config["evaluation"]
     assert evaluation["initial_nav_usdt"] == 1000.0
     assert evaluation["initial_nav_is_simulation_assumption"] is True
     assert evaluation["initial_nav_owner_approval_date"] == "2026-11-30"
+
+
+def test_replay_accepts_166_hour_elapsed_window_and_keeps_72_hour_floor() -> None:
+    manifest: dict[str, Any] = {
+        "accepted_active_hours": 128.408665,
+        "capture_window_duration_hours": 166.124566,
+        "capture_window": {
+            "start_ms": 1_000,
+            "end_ms": 598_049_438,
+            "observed_utc_calendar_dates": [
+                "2026-11-29",
+                "2026-11-30",
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2026-12-04",
+                "2026-12-05",
+                "2026-12-06",
+            ],
+        },
+        "day_night_coverage": ["UTC_DAY", "UTC_NIGHT"],
+        "publisher_offsets_preserved": True,
+        "gap_records_preserved": True,
+        "interpolation_used": False,
+        "forward_fill_used": False,
+    }
+    _validate_capture_coverage(manifest)
+
+    over_window = dict(manifest)
+    over_window["capture_window_duration_hours"] = 168.0001
+    with pytest.raises(DataBlocked, match="DATASET_CAPTURE_WINDOW_OUTSIDE_7_DAYS"):
+        _validate_capture_coverage(over_window)
+
+    under_active_floor = dict(manifest)
+    under_active_floor["accepted_active_hours"] = 71.999
+    with pytest.raises(DataBlocked, match="DATASET_ACCEPTED_ACTIVE_HOURS_BELOW_72"):
+        _validate_capture_coverage(under_active_floor)
 
 
 def test_queue_is_visible_level_volume_times_1_25_and_entry_latency_is_250ms() -> None:

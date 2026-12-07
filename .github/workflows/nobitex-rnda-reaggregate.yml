@@ -1,0 +1,207 @@
+name: AliX RND-A Existing Artifact Reaggregation (No Capture)
+
+on:
+  push:
+    branches:
+      - research/nobitex-hf-strategy
+    paths:
+      - .github/workflows/nobitex-rnda-reaggregate.yml
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Read-only source capture run ID whose 84 immutable segment artifacts are to be reprocessed
+        required: true
+        default: "46310089713"
+        type: string
+      source_code_sha:
+        description: Exact source SHA recorded in the existing segment manifests
+        required: true
+        default: "2d276b74bf606b97ec262771178bae2b15e68990"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: alix-nobitex-rnda-reaggregate-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  exact_sha_ci_gate:
+    if: ${{ github.ref == 'refs/heads/research/nobitex-hf-strategy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Wait for Standard CI SUCCESS on this exact remediation commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          expected_sha = os.environ["EXPECTED_SHA"]
+          token = os.environ["GITHUB_TOKEN"]
+          url = (
+              f"https://api.github.com/repos/{repository}/actions/runs"
+              f"?head_sha={expected_sha}&per_page=100"
+          )
+          deadline = time.monotonic() + 30 * 60
+          while time.monotonic() < deadline:
+              request = Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              with urlopen(request, timeout=30) as response:
+                  payload = json.load(response)
+              candidates = [
+                  run
+                  for run in payload.get("workflow_runs", [])
+                  if run.get("head_sha") == expected_sha
+                  and run.get("path") == ".github/workflows/ci.yml"
+              ]
+              if candidates:
+                  selected = max(
+                      candidates, key=lambda item: item.get("created_at", "")
+                  )
+                  if selected.get("status") == "completed":
+                      if selected.get("conclusion") != "success":
+                          raise SystemExit(
+                              f"STANDARD_CI_NOT_GREEN:{selected.get('conclusion')}"
+                          )
+                      print(f"STANDARD_CI_GREEN sha={expected_sha}")
+                      break
+              time.sleep(20)
+          else:
+              raise SystemExit("STANDARD_CI_DID_NOT_COMPLETE_SUCCESSFULLY")
+          PY
+
+  reaggregate_existing_capture:
+    needs: exact_sha_ci_gate
+    if: ${{ github.ref == 'refs/heads/research/nobitex-hf-strategy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || '46310089713' }}
+      SOURCE_CODE_SHA: ${{ inputs.source_code_sha || '2d276b74bf606b97ec262771178bae2b15e68990' }}
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+    steps:
+      - name: Validate source artifact pin
+        run: |
+          python - <<'PY'
+          import os
+          run_id = os.environ["SOURCE_RUN_ID"]
+          source_sha = os.environ["SOURCE_CODE_SHA"]
+          if (
+              not run_id.isdigit()
+              or len(source_sha) != 40
+              or any(char not in "0123456789abcdef" for char in source_sha.lower())
+          ):
+              raise SystemExit("EXISTING_CAPTURE_PIN_INVALID")
+          print(f"REAGGREGATE_ONLY source_run_id={run_id} source_sha={source_sha}")
+          PY
+
+      - name: Checkout aggregation and simulator code only
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download the 84 existing immutable segment artifacts
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          pattern: alix-nobitex-rnda-${{ env.SOURCE_RUN_ID }}-segment-*
+          path: .artifacts/rnda_segments
+          merge-multiple: false
+          if-no-files-found: error
+
+      - name: Rebuild dataset manifest from the original segment bytes
+        id: aggregate
+        run: |
+          python -m scripts.aggregate_nobitex_rnda_capture \
+            --input-dir .artifacts/rnda_segments \
+            --output-dir .artifacts/rnda_dataset \
+            --expected-code-sha "$SOURCE_CODE_SHA" \
+            --soak-id "$SOURCE_RUN_ID"
+
+      - name: Run offline maker simulator on the reaggregated dataset
+        id: maker_simulation
+        if: always()
+        continue-on-error: true
+        run: |
+          python -m scripts.simulate_maker_fills \
+            --dataset-dir .artifacts/rnda_dataset \
+            --semantics-file config/research/nobitex_trade_side_verification.json \
+            --config config/research/nobitex_spot_l2_maker_01.json \
+            --output .artifacts/rnda_dataset/maker_simulation_report.json
+
+      - name: Publish reaggregation and diagnostic replay summary
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          manifest_path = Path(".artifacts/rnda_dataset/dataset_manifest.json")
+          report_path = Path(".artifacts/rnda_dataset/maker_simulation_report.json")
+          if manifest_path.exists():
+              manifest = json.loads(manifest_path.read_text())
+              print("## Existing RND-A capture reaggregation")
+              print(f"Dataset status: {manifest['status']}")
+              print(f"Source run: {manifest['soak_id']}")
+              print(f"Artifacts: {manifest['segment_count']}/84")
+              print(f"Accepted segments: {manifest['accepted_segment_count']}")
+              print(f"Accepted active hours: {manifest['accepted_active_hours']}")
+              print(f"Elapsed capture window hours: {manifest['capture_window_duration_hours']}")
+              print(f"Uncovered segments: {json.dumps(manifest['uncovered_segments'])}")
+              print(f"Blocking reasons: {json.dumps(manifest['blocking_reasons'])}")
+          if report_path.exists():
+              report = json.loads(report_path.read_text())
+              print("## Offline maker replay")
+              print(f"Status: {report['status']}")
+              print(f"Blocking reason: {report.get('blocking_reason')}")
+              print(f"Trade-side status: {report.get('trade_side_semantics_status')}")
+              print(f"Confirmatory eligibility: {report.get('eligible_for_adr_079_confirmatory_gates')}")
+              for name, result in (report.get("scenarios") or {}).items():
+                  if not isinstance(result, dict):
+                      print(f"{name}: NOT_EVALUATED")
+                      continue
+                  print(
+                      f"{name}: NetPF={result.get('NetPF')}, "
+                      f"MaxDD_pct={result.get('MaxDD_pct')}, "
+                      f"Completed_Cycles={result.get('Completed_Cycles')}"
+                  )
+          PY
+
+      - name: Upload reaggregated dataset and simulator report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-nobitex-rnda-reaggregated-dataset-${{ github.run_id }}
+          path: .artifacts/rnda_dataset/*
+          if-no-files-found: error
+          retention-days: 90
