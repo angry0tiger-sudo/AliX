@@ -1,139 +1,161 @@
-# ADR-096 — M14 Daily Acquisition and Evaluation: BLOCKED_WORKFLOW_STARTUP
+# ADR-096 — M14 Daily Acquisition and Cross-Sectional Evaluation
 
 - **Decision date:** 2026-12-07
-- **Status:** **BLOCKED_WORKFLOW_STARTUP — acquisition and economic evaluation not executed**
-- **Branch:** \`research/nobitex-hf-strategy\`
-- **Latest audited branch HEAD before this ADR:** \`695f8de1d99433c34b5fa3672bfe0c354ceff57d\`
-- **New workflow:** \`.github/workflows/m14-daily-acquisition.yml\`
-- **Fetcher:** \`scripts/fetch_m14_nobitex_daily.py\`
-- **Economic evaluator:** \`scripts/run_m14_cross_sectional.py\`
-- **Trial ID:** \`NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01\`
-- **Latest successful code CI carried forward:** [Run #2880](https://github.com/angry0tiger-sudo/AliX/actions/runs/47892297990), SHA \`95f51cf30ddb30f79b461ace87333a114db99baa\`
-- **New trigger-commit CI:** [Run #47900391953](https://github.com/angry0tiger-sudo/AliX/actions/runs/47900391953) — \`startup_failure\`, no jobs created
-- **Older documentation CI:** [Run #2881](https://github.com/angry0tiger-sudo/AliX/actions/runs/47899667986) — still queued, no jobs created at audit time
+- **Status:** **COMPLETED_NO_GO_RESEARCH_ONLY**
+- **Branch:** `research/nobitex-hf-strategy`
+- **Current audited research HEAD:** `92d011f8d803b904c162b49982b2d0e06d585f91`
+- **Trial ID:** `NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01`
+- **Preregistration:** ADR-094, unchanged and locked
+- **Acquisition workflow:** `.github/workflows/m14-daily-acquisition.yml`
+- **Evaluator workflow:** `.github/workflows/m14-cross-sectional-evaluation.yml`
+- **Fetcher:** `scripts/fetch_m14_nobitex_daily.py`
+- **Timestamp policy:** `scripts/m14_daily_time.py`
+- **Economic evaluator:** `scripts/run_m14_cross_sectional.py`
 
-## 1. Decision
+## 1. Final decision
 
-A dedicated, non-scheduled M14 daily acquisition workflow has been added to the research branch. The workflow reuses the already implemented fixed-universe Nobitex public UDF fetcher, validates CSV hashes and manifests, uploads an immutable artifact, and commits the acquired files to the research branch only after successful validation.
+M14 daily acquisition and its preregistered expanding walk-forward evaluation completed successfully on GitHub Actions.
 
-However, GitHub Actions did not start the acquisition workflow during this execution window. One push-triggered Standard CI run ended in \`startup_failure\` before any job was created. A separate Standard CI run remained queued without jobs. The GitHub Actions workflow registry did not return a workflow record for the new workflow path, and the known existing acquisition workflow did not produce a new run for the fallback marker push.
+**Economic verdict: NO_GO.** Neither registered cost scenario passes the economic gates. Both scenarios produced more than the minimum number of completed asset trades, but NetPF was below 1.10 and MaxDD was far above 15%.
 
-The acquisition was therefore **not executed**. No daily CSV, per-symbol manifest, aggregate manifest, or M14 data artifact was created. The economic evaluator was not triggered.
+This is a completed PRE-HACK research result, not a deployment approval or a fresh holdout confirmation. It does not create a Champion and does not authorize paper or real trading.
 
-**Decision: BLOCKED_WORKFLOW_STARTUP. This is neither an economic PASS nor an economic NO-GO.** No NetPF, MaxDD or trade count exists for either cost scenario.
+## 2. Timestamp diagnosis and accepted interval policy
 
-## 2. New workflow implementation
+The diagnostic acquisition Run `47906334911` identified the ETHUSDT timestamp pair:
 
-The following new file is present on the research branch:
+| Field | Value |
+|---|---:|
+| Prior timestamp | `1647894600` |
+| Prior UTC | 2022-03-21 20:30:00 |
+| Current timestamp | `1647977400` |
+| Current UTC | 2022-03-22 19:30:00 |
+| Delta | **82,800 seconds (23 hours)** |
 
-\`.github/workflows/m14-daily-acquisition.yml\`
+This was a one-hour daily-boundary shift, not a multi-day gap. The former exact-`86400` check incorrectly rejected this adjacent daily candle.
 
-Its triggers are limited to:
-- \`workflow_dispatch\`
-- a push to \`research/nobitex-hf-strategy\` that changes \`docs/research/M14_DAILY_ACQUISITION_TRIGGER.txt\`
+The corrected shared interval policy is:
+- Minimum accepted adjacent daily interval: **82,800 seconds (23 hours)**.
+- Maximum accepted adjacent daily interval: **90,000 seconds (25 hours)**.
+- Positive intervals outside that band are preserved in raw source data and recorded as explicit `daily_gaps` and `missing_daily_intervals`; they are not interpolated, resampled, or silently normalized.
+- Duplicate or non-monotonic timestamps remain hard failures.
+- Feature, label and execution windows that cross an out-of-tolerance gap are not eligible.
+- Weekly decision cadence is calculated from cumulative daily-step indices, including explicit missing-day steps, rather than counting every seventh available row.
 
-There is no \`schedule\` trigger.
+The evaluator's minimum-history lookup was also aligned with the actual ADR-094 preregistration key `data.minimum_history_days_per_altcoin` (730 days). Regression tests protect this field contract.
 
-The workflow:
-- Calls the reusable Standard CI workflow and requires it to succeed before the acquisition job starts.
-- Checks out the exact triggering commit.
-- Executes \`python -m scripts.fetch_m14_nobitex_daily\`.
-- Uses only Nobitex public UDF \`GET /market/udf/history\` with \`resolution=D\`.
-- Uses the locked five-symbol universe: ETHUSDT, ADAUSDT, XRPUSDT, DOGEUSDT and LINKUSDT.
-- Uses the fixed PRE-HACK request boundary from ADR-094: 2021-10-31 20:30 UTC through 2025-06-17 20:30 UTC.
-- Refuses to overwrite a populated M14 immutable destination.
-- Checks each CSV, row count, symbol manifest, CSV SHA-256, aggregate manifest and aggregate SHA-256 sidecar.
-- Reports histories shorter than 730 days and native gaps without fabricating or padding candles.
-- Uploads an artifact and commits validated data only on successful completion.
+No ADR-094 feature, model, alpha, ranking, cadence, stop/take-profit, holding period, cost, fold, universe, data boundary or economic threshold was changed.
 
-The workflow expressions for \`github.sha\` and \`github.run_id\` were corrected before the final trigger attempt. The current branch contains the corrected file.
+## 3. Implementation and quality evidence
 
-## 3. Trigger and execution evidence
+The research branch contains:
+- `scripts/m14_daily_time.py` — shared 23–25 hour adjacent-daily interval policy, explicit gap counting and cumulative daily-step indices.
+- Updated `scripts/fetch_m14_nobitex_daily.py` — retains 23–25 hour daily candles and records out-of-band gaps.
+- Updated `scripts/run_m14_cross_sectional.py` — validates manifest gap records, keeps valid DST-shifted windows eligible, excludes windows spanning larger gaps, uses registered daily-step weekly cadence, and reads the ADR-094 minimum-history key.
+- Mock-only regression coverage in `tests/unit/test_m14_daily_time.py`, `tests/unit/test_fetch_m14_nobitex_daily.py` and `tests/unit/test_m14_cross_sectional.py`.
+- Acquisition workflow manifest verification updated to recompute the gap records and interval policy from retained CSV timestamps.
 
-The following commits were pushed to the research branch:
+The strict project gates were not weakened. Ruff lint/format, strict Mypy, Bandit, dependency resolution and audit, transitive lock, architecture contracts, Xenon complexity, Unit tests with the 90% coverage threshold, synthetic Phase 9/7 tests, safety contracts and documentation checks passed on the final evaluation commit.
 
-| Commit | Purpose |
-|---|---|
-| \`ed5a3b5b6aa30ed8d6d5bc0b862dd108488de85f\` | Add the new M14 daily acquisition workflow |
-| \`b2b4f87a2bc05d67d0e2654fb8cff978fdc33f1e\` | Initial one-time acquisition trigger |
-| \`ceaf4ba95ac5c4d271ce58a2289781ff12691905\` | Correct GitHub Actions expressions and retrigger |
-| \`695f8de1d99433c34b5fa3672bfe0c354ceff57d\` | Push-trigger fallback through the previously registered M14 acquisition marker |
+- Final evaluation Run: [`47917819764`](https://github.com/angry0tiger-sudo/AliX/actions/runs/47917819764) — **success**
+- Evaluation commit: `92d011f8d803b904c162b49982b2d0e06d585f91`
+- All four reusable Standard CI jobs in that run completed successfully.
+- The evaluation Job also passed the M14 mock-only contracts, immutable panel check, economic evaluation and report-safety validation.
 
-Evidence:
-- Standard CI Run #47900391953 on \`b2b4f87\` completed with \`startup_failure\`; GitHub returned no jobs for the run.
-- Re-running failed jobs for Run #47900391953 was rejected with HTTP 403, \`workflow run cannot be retried\`.
-- Standard CI Run #2881 on \`19bb514\` remained \`queued\`, with no jobs created.
-- The GitHub Actions workflow lookup for \`.github/workflows/m14-daily-acquisition.yml\` returned 404; the existing \`m14-data-acquisition.yml\` workflow remained listed as active, but the latest fallback push did not create a new acquisition run.
-- No acquisition or evaluation run was present for the final trigger commit at audit time.
+Two intermediate evaluation attempts did not produce an economic result:
+- Run `47914728517` exposed a malformed multiline shell invocation in the workflow; the evaluator command was converted to one explicit single-line invocation.
+- Run `47916430900` exposed a mismatch between the evaluator's minimum-history key and ADR-094; the evaluator was corrected to use `minimum_history_days_per_altcoin`, with regression coverage.
 
-These are GitHub Actions startup/dispatch outcomes, not failures from Nobitex or from the M14 Python fetcher. No evidence shows that the fetcher made a network request.
+Only the successful final Run above is used for the economic verdict.
 
-## 4. Data availability
+## 4. Immutable daily data acquisition
 
-The required destination remains absent:
+The successful acquisition Run was [`47912880875`](https://github.com/angry0tiger-sudo/AliX/actions/runs/47912880875). Its Standard CI dependency Run `47912880830` succeeded. The `acquire-daily` Job completed all steps, including source fetch, manifest/hash validation, artifact upload and append-only data commit.
 
-\`data/nobitex/prehack/m14/\`
+The data commit is:
 
-The current branch tree contains no:
-- \`ethusdt_1d.csv\`, \`adausdt_1d.csv\`, \`xrpusdt_1d.csv\`, \`dogeusdt_1d.csv\`, \`linkusdt_1d.csv\`
-- per-symbol \`.manifest.json\` files
-- \`m14_data_manifest.json\`
-- \`m14_data_manifest.json.sha256\`
-- successful M14 daily acquisition artifact
+`fd3e4c335367b43610b35a24bd3d2e83a9a99050`
 
-The existing M7 hourly files were not converted or substituted. No data was fetched locally or through another provider.
+Commit message: `data(m14): retain immutable Nobitex daily altcoin panel`
 
-## 5. Economic evaluation
+Retained directory:
 
-The registered economic thresholds remain unchanged:
+`data/nobitex/prehack/m14/`
 
-- \`NetPF >= 1.10\`
-- \`Completed asset trades >= 50\`
-- \`MaxDD <= 15%\`
-- Both 50 bps and 90 bps must independently pass all three gates.
+The five assets are complete:
 
-No M14 daily panel was acquired, so the evaluator was not run and metrics remain unavailable:
+| Symbol | Rows | History days | Missing daily intervals | CSV SHA-256 |
+|---|---:|---:|---:|---|
+| ETHUSDT | 1325 | 1325 | 0 | `5afa4911f23602567b26caac9913b192216834f4d70f49a48d8512222e811671` |
+| ADAUSDT | 1325 | 1325 | 0 | `7ac7776dd49d089c7247eebd32c14481497e472bf52390890217405887b71d0a` |
+| XRPUSDT | 1325 | 1325 | 0 | `fb0b2d2718dfa79f7445bfd02e9d8fa538b963e31bf01d37a7ae5bab1a5d183b` |
+| DOGEUSDT | 1325 | 1325 | 0 | `f553273647235413e61ef117144b296e495f2e481fd1bc81c8002bca971e635b` |
+| LINKUSDT | 1325 | 1325 | 0 | `d3900d6ea57bbc0ffcbf2c0d959fa5e31e524b8a06f0aee8d764aa53d8e5b437` |
 
-| Cost scenario | NetPF | MaxDD | Completed asset trades | Status |
-|---:|---:|---:|---:|---|
-| 50 bps | N/A | N/A | N/A | NOT RUN — BLOCKED_WORKFLOW_STARTUP |
-| 90 bps | N/A | N/A | N/A | NOT RUN — BLOCKED_WORKFLOW_STARTUP |
+For all five symbols:
+- `minimum_two_year_history_met = true`
+- `daily_gaps = []`
+- `missing_daily_intervals = 0`
+- `request_errors = []`
+- Each first candle begins at `1635712200` (2021-10-31 20:30:00 UTC).
+- Each last retained candle begins at `1750105800` (2025-06-16 20:30:00 UTC) and closes at the fixed cutoff `1750192200` (2025-06-17 20:30:00 UTC).
 
-This is not evidence that the cross-sectional strategy has failed economically. It is also not evidence of a first economic edge. M14 remains unevaluated.
+Aggregate manifest:
+- `capture_status = COMPLETE`
+- Aggregate manifest SHA-256: `3089b35becbdc11d6671de6350c4da88bfcecbc28b2530f75f09809a32388d8a`
+- SHA-256 sidecar: `m14_data_manifest.json.sha256`, matching the aggregate hash.
+- The acquisition artifact was `alix-m14-daily-nobitex-prehack-47912880875`.
 
-## 6. Safety controls
+The five daily CSVs were fetched only from Nobitex public UDF `GET /market/udf/history`, `resolution=D`, over the registered PRE-HACK boundary. No credentials, private API, paid source, external venue, backfill, interpolation, Holdout/Post-hack data, or new BTC capture was used.
 
-During this attempt:
-- No payment, paid data, or paid service was used.
-- No external market-data venue was used.
-- No private Nobitex API, credential or account endpoint was used.
-- No Holdout or Post-hack data was accessed.
-- No paper order or real order was submitted.
-- No new BTC data was captured.
-- No hourly data was relabelled or substituted for the preregistered daily input.
+## 5. Economic evaluation results
 
-Safety state remains:
+Final evaluation:
+- Run: [`47917819764`](https://github.com/angry0tiger-sudo/AliX/actions/runs/47917819764)
+- Evaluated commit: `92d011f8d803b904c162b49982b2d0e06d585f91`
+- Trial ID: `NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01`
+- Data status: `TWO_YEAR_HISTORY_AVAILABLE`
+- Completed cohorts: **131**
+- Skipped decisions: one `execution_path_incomplete`; zero `missing_features`; zero `training_not_ready`
+- BTC benchmark observations: **131**
+- Result artifact: `alix-m14-cross-sectional-results-47917819764`, artifact ID `16105330522`, 98,504 bytes, not expired.
 
-- \`Champion = null\`
-- \`order_permission = false\`
-- \`trading_authorization = NO-GO\`
-- \`private_api_calls = 0\`
-- \`real_order_attempts = 0\`
-- \`paper_orders = 0\`
-- \`holdout_access = false\`
-- \`posthack_access = false\`
+| Cost scenario | NetPF | MaxDD | Completed asset trades | NetPF ≥ 1.10 | Trades ≥ 50 | MaxDD ≤ 15% |
+|---:|---:|---:|---:|---|---|---|
+| 50 bps | **0.912699** | **64.9643%** | **262** | FAIL | PASS | FAIL |
+| 90 bps | **0.803139** | **74.9070%** | **262** | FAIL | PASS | FAIL |
+
+**Overall verdict: `NO_GO`.** Both cost scenarios fail two of the three registered economic gates. The trial is complete and no parameter tuning, asset substitution, fold exclusion or cost alteration is authorized by this result.
+
+## 6. Safety and authorization state
+
+The successful evaluation's report-safety step passed. Safety remains:
+
+- `Champion = null`
+- `order_permission = false`
+- `trading_authorization = NO-GO`
+- `private_api_calls = 0`
+- `exchange_network_calls_during_evaluation = 0`
+- `real_order_attempts = 0`
+- `paper_orders = 0`
+- `holdout_access = false`
+- `posthack_access = false`
+- `main_branch_modified = false`
+
+All data acquisition, fitting and evaluation ran in GitHub Actions. No local strategy execution, paid data, credentials, private endpoints, external venue calls, Holdout/Post-hack reads, paper orders or real orders were used.
 
 ## 7. Main branch integrity
 
-At the end of this attempt, \`main\` remains:
+Final independent verification:
 
-- Commit SHA: \`a1c1a658906cd79be62796885e3ed782b66a267d\`
-- Required Tree SHA: \`5761c6c34143f8e6924f53a4e745c48932a5f791\`
+- `main` HEAD: `411df535b75cd668e80423ea6c64f87b95e5b86b`
+- Required `main` Tree SHA: `5761c6c34143f8e6924f53a4e745c48932a5f791`
+- Final research HEAD at evaluation: `92d011f8d803b904c162b49982b2d0e06d585f91`
 
-All new files and trigger markers are confined to \`research/nobitex-hf-strategy\`.
+The M14 code, markers, five daily CSVs, manifests and evaluation artifacts remain confined to `research/nobitex-hf-strategy`. The `main` branch was not modified.
 
 ## 8. Final disposition
 
-**M14 status: BLOCKED_WORKFLOW_STARTUP — NO DAILY DATA ACQUISITION AND NO ECONOMIC EVALUATION.**
+**M14: COMPLETED — ECONOMIC NO-GO (RESEARCH ONLY).**
 
-The new acquisition workflow and corrected trigger configuration are recorded on the research branch, but GitHub Actions did not start the acquisition job. Until a successful Actions run produces and commits the five Nobitex daily CSVs and manifests, the M14 evaluation workflow must remain untriggered. No economic verdict is authorized by this record.
+Acquisition and economic evaluation are complete, data integrity and PRE-HACK boundaries were verified, and the final research result is recorded above. The registered model produced insufficient NetPF and excessive drawdown at both 50 bps and 90 bps. M14 is therefore closed as a research NO-GO under ADR-094's unchanged gates. No Champion is nominated and no trading permission is granted.
