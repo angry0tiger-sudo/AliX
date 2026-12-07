@@ -62,3 +62,13 @@ def observed_history_days(timestamps: list[int]) -> int:
         estimated_daily_steps(current - prior)
         for prior, current in zip(timestamps, timestamps[1:])
     )
+
+
+def daily_step_indices(timestamps: list[int]) -> list[int]:
+    """Return elapsed daily-step indices from the first observed timestamp."""
+    if not timestamps:
+        return []
+    indices = [0]
+    for prior, current in zip(timestamps, timestamps[1:]):
+        indices.append(indices[-1] + estimated_daily_steps(current - prior))
+    return indices
