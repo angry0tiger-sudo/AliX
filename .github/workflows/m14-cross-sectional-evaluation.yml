@@ -1,0 +1,138 @@
+name: M14 Cross-Sectional Momentum Economic Evaluation
+
+on:
+  push:
+    branches: [research/nobitex-hf-strategy]
+    paths: [docs/research/M14_EVALUATION_TRIGGER.txt]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alix-m14-cross-sectional-economic-evaluation
+  cancel-in-progress: false
+
+jobs:
+  standard-ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: read
+
+  evaluate:
+    needs: standard-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout exact evaluated commit
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned M14 CPU research dependencies
+        run: |
+          python -m pip install --disable-pip-version-check pip==25.2
+          python -m pip install --disable-pip-version-check numpy==2.5.5 pandas==2.3.3 scikit-learn==1.9.0 pytest==9.0.3
+      - name: Run mock-only M14 contracts before real-data evaluation
+        run: pytest tests/unit/test_m14_cross_sectional.py -q
+      - name: Verify the immutable five-symbol PRE-HACK panel
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("data/nobitex/prehack/m14/m14_data_manifest.json").read_text())
+          assert set(report["symbols"]) == {"ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT"}
+          assert report["data_scope"] == "PRE_HACK_ONLY"
+          assert report["requested_start_timestamp"] == 1635712200
+          assert report["requested_end_timestamp"] == 1750192200
+          assert report["new_btc_capture"] is False
+          assert report["holdout_access"] is False and report["posthack_access"] is False
+          assert report["private_api_calls"] == report["external_venue_calls"] == 0
+          print("M14 immutable data contract passed.")
+          PY
+      - name: Run registered expanding walk-forward evaluation
+        run: |
+          mkdir -p .artifacts/m14
+          python -m scripts.run_m14_cross_sectional \\
+            --data-dir data/nobitex/prehack/m14 \\
+            --btc-csv data/nobitex/prehack/nobitex-btcusdt-1h.csv \\
+            --preregistration config/m14/cross_sectional_momentum_preregistration.json \\
+            --output-dir .artifacts/m14 \\
+            --commit-sha "$GITHUB_SHA"
+      - name: Verify report safety, fixed trial and write economics summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(".artifacts/m14/m14_cross_sectional_report.json").read_text())
+          assert report["trial_id"] == "NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01"
+          assert report["commit_sha"] == os.environ["GITHUB_SHA"]
+          assert report["data_scope"] == "PRE_HACK_ONLY"
+          safety = report["safety"]
+          assert safety["Champion"] is None and safety["order_permission"] is False
+          assert safety["trading_authorization"] == "NO-GO"
+          assert safety["private_api_calls"] == safety["exchange_network_calls_during_evaluation"] == 0
+          assert safety["real_order_attempts"] == safety["paper_orders"] == 0
+          assert safety["holdout_access"] is False and safety["posthack_access"] is False
+          assert safety["main_branch_modified"] is False
+          lines = [
+              "# M14 Cross-Sectional Momentum",
+              f"Commit: {report['commit_sha']}",
+              f"Verdict: **{report['overall_verdict']}**",
+              f"Data status: {report['data_status']}",
+              "",
+              "| Cost | NetPF | MaxDD | Trades | NetPF gate | Trades gate | MaxDD gate |",
+              "|---:|---:|---:|---:|---|---|---|",
+          ]
+          for cost in ("50", "90"):
+              result = report["cost_scenarios"][cost]
+              gates = result["gate_results"]
+              pf = result["net_profit_factor"]
+              dd = result["max_drawdown"]
+              lines.append(
+                  f"| {cost} bps | {'N/A' if pf is None else f'{pf:.6f}'} | "
+                  f"{'N/A' if dd is None else f'{dd:.4%}'} | {result['completed_asset_trades']} | "
+                  f"{gates['net_profit_factor_gte_1_10']} | "
+                  f"{gates['completed_asset_trades_gte_50']} | "
+                  f"{gates['max_drawdown_lte_15pct']} |"
+              )
+          lines.extend([
+              "",
+              f"Completed cohorts: {report['completed_cohorts']}",
+              f"Skipped decisions: {report['skipped_decisions']}",
+              f"BTC benchmark observations: {report['portfolio']['btc_benchmark_observations']}",
+              "",
+              "- Champion = null",
+              "- order_permission = false",
+              "- trading_authorization = NO-GO",
+              "- No private API, paid data, Holdout/Post-hack or order submission was used.",
+          ])
+          summary = "\\n".join(lines)
+          print(summary)
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+              stream.write(summary + "\\n")
+          PY
+      - name: Upload M14 evaluation report and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-m14-cross-sectional-results-\${{ github.run_id }}
+          path: |
+            .artifacts/m14/
+            data/nobitex/prehack/m14/
+          if-no-files-found: warn
+          retention-days: 90

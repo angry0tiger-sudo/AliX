@@ -1,0 +1,1 @@
+M14 data acquisition trigger. Preregistration: config/m14/cross_sectional_momentum_preregistration.json. Trial: NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01.

@@ -1,0 +1,94 @@
+name: M14 Nobitex PRE-HACK Daily Altcoin Acquisition
+
+on:
+  push:
+    branches: [research/nobitex-hf-strategy]
+    paths: [docs/research/M14_DATA_TRIGGER.txt]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alix-m14-public-prehack-acquisition
+  cancel-in-progress: false
+
+jobs:
+  standard-ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: read
+
+  acquire:
+    needs: standard-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      actions: read
+    env:
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout exact registered implementation
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Acquire the five fixed daily Nobitex altcoin histories
+        run: |
+          python -m scripts.fetch_m14_nobitex_daily \\
+            --output-dir data/nobitex/prehack/m14 \\
+            --commit-sha "$GITHUB_SHA"
+      - name: Validate immutable PRE-HACK scope and two-year disclosure
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("data/nobitex/prehack/m14/m14_data_manifest.json").read_text())
+          expected = {"ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT"}
+          assert set(report["symbols"]) == expected
+          assert report["data_scope"] == "PRE_HACK_ONLY"
+          assert report["requested_start_timestamp"] == 1635712200
+          assert report["requested_end_timestamp"] == 1750192200
+          assert report["source_policy"] == "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
+          assert report["new_btc_capture"] is False
+          assert report["private_api_calls"] == report["external_venue_calls"] == 0
+          assert report["holdout_access"] is False and report["posthack_access"] is False
+          assert report["paper_orders"] == report["real_order_attempts"] == 0
+          assert report["Champion"] is None and report["order_permission"] is False
+          assert report["trading_authorization"] == "NO-GO"
+          for symbol, item in report["symbols"].items():
+              assert item["symbol"] == symbol
+              assert item["provider"] == "Nobitex public UDF history API"
+              assert len(item["csv_sha256"]) == 64
+              assert item["start_timestamp"] is None or item["start_timestamp"] >= 1635712200
+              assert item["end_timestamp"] is None or item["end_timestamp"] <= 1750192200
+              print(f"{symbol}: rows={item['row_count']}, history_days={item['history_days']}, "
+                    f"two_years={item['minimum_two_year_history_met']}, "
+                    f"gaps={item['missing_daily_intervals']}, sha256={item['csv_sha256']}")
+          PY
+      - name: Upload immutable daily data and manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-m14-nobitex-daily-prehack-\${{ github.run_id }}
+          path: data/nobitex/prehack/m14/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Commit only new M14 dataset files on research branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/nobitex/prehack/m14/
+          if ! git diff --cached --quiet; then
+            git commit -m "data(m14): retain immutable public Nobitex daily altcoin panel"
+            git push origin HEAD:refs/heads/research/nobitex-hf-strategy
+          fi
