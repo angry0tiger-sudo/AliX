@@ -6,8 +6,10 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from dataclasses import dataclass
 from importlib import import_module
+from importlib.metadata import version as distribution_version
 from pathlib import Path
 from typing import Any, cast
 
@@ -32,6 +34,8 @@ DATA_PATH = ROOT / "data/nobitex/prehack/nobitex-btcusdt-1h.csv"
 MANIFEST_PATH = ROOT / "data/nobitex/prehack/nobitex-btcusdt-1h.manifest.json"
 
 TRIAL_ID = "M13-DYNAMIC-RISK-TTM-R2-DONCHIAN-BTCUSDT-4H-01"
+GRANITE_TSFM_SOURCE_COMMIT = "5991892635904a1ef01d19dd63375fa577524c05"
+GRANITE_TSFM_TORCH_METADATA_REQUIREMENT = "torch>=2.15,<2.16"
 EXPECTED_CONFIG_SHA256 = (
     "d06a1ed71d7f4043b88cba4869dd2ff1fdaa2d8215d1ef946b92db0324a71667"
 )
@@ -420,6 +424,17 @@ def build_ttm_risk_forecasts(
         "immutable_revision": str(runtime["model_revision"]),
         "weights_sha256": str(runtime["weights_sha256"]),
         "mode": "ZERO_SHOT_FROZEN_WEIGHTS",
+        "runtime": {
+            "torch_version": str(import_module("torch").__version__),
+            "granite_tsfm_version": distribution_version("granite-tsfm"),
+            "granite_tsfm_source_commit": GRANITE_TSFM_SOURCE_COMMIT,
+            "granite_tsfm_torch_metadata_requirement": GRANITE_TSFM_TORCH_METADATA_REQUIREMENT,
+            "granite_tsfm_patched_pyproject_sha256": os.environ.get(
+                "M13_GRANITE_TSFm_PYPROJECT_SHA256"
+            ),
+            "filelock_version": distribution_version("filelock"),
+            "setuptools_version": distribution_version("setuptools"),
+        },
         "fine_tuned_on_nobitex": False,
         "context_length_hours": CONTEXT_LENGTH,
         "prediction_horizon_hours": PREDICTION_HORIZON,

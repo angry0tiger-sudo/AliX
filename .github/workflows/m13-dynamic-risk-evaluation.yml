@@ -116,26 +116,58 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install pinned CPU-only TTM-R2 research dependencies
+      - name: Install pinned CPU-only TTM-R2 research dependencies and metadata-compatible Granite build
         run: |
-          python -m pip install pip==26.3 setuptools==84.2.1
-          python -m pip install filelock==4.3.0
-          python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install granite-tsfm==0.3.12 transformers==5.20.2 accelerate==1.15.0 datasets==5.2.0 fsspec==2026.9.0 pandas==2.3.3 numpy scikit-learn==1.7.2 lightgbm==4.7.0 xgboost-cpu==3.4.1 pytest==9.0.3
+          set -euo pipefail
+          python -m pip install pip==26.3 setuptools==84.2.1 filelock==4.3.3
+          python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          git clone --depth 1 --branch v0.3.12 https://github.com/ibm-granite/granite-tsfm.git /tmp/granite-tsfm
+          test "$(git -C /tmp/granite-tsfm rev-parse HEAD)" = "5991892635904a1ef01d19dd63375fa577524c05"
+          python - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+
+          project_file = Path("/tmp/granite-tsfm/pyproject.toml")
+          original = project_file.read_text(encoding="utf-8")
+          upstream_requirement = '"torch>=2.10,<2.12",'
+          patched_requirement = '"torch>=2.15,<2.16",'
+          if original.count(upstream_requirement) != 1:
+              raise SystemExit("m13_granite_torch_constraint_not_unique")
+          patched = original.replace(upstream_requirement, patched_requirement, 1)
+          project_file.write_text(patched, encoding="utf-8")
+          digest = sha256(project_file.read_bytes()).hexdigest()
+          if patched.count(patched_requirement) != 1:
+              raise SystemExit("m13_granite_dependency_metadata_patch_invalid")
+          with Path("/tmp/m13-granite-pyproject-sha256").open("w", encoding="utf-8") as handle:
+              handle.write(digest + chr(10))
+          with Path("/tmp/m13-granite-source-commit").open("w", encoding="utf-8") as handle:
+              handle.write("5991892635904a1ef01d19dd63375fa577524c05" + chr(10))
+          print("Granite TSFM source commit pinned; dependency metadata-only patch SHA-256:", digest)
+          PY
+          git -C /tmp/granite-tsfm diff --check
+          test "$(git -C /tmp/granite-tsfm diff --name-only)" = "pyproject.toml"
+          python -m pip install --no-deps /tmp/granite-tsfm
+          python -m pip install transformers==5.20.2 accelerate==1.15.0 datasets==5.2.0 fsspec==2026.9.0 pandas==2.3.3 numpy==2.5.4 scikit-learn==1.7.2 lightgbm==4.7.0 xgboost-cpu==3.4.1 pytest==9.0.3 deprecated==3.0.1 einops==0.8.2 urllib3==2.8.0
           python -m pip install pip-audit==2.10.1
+          echo "M13_GRANITE_TSFm_SOURCE_COMMIT=5991892635904a1ef01d19dd63375fa577524c05" >> "$GITHUB_ENV"
+          echo "M13_GRANITE_TSFm_PYPROJECT_SHA256=$(cat /tmp/m13-granite-pyproject-sha256)" >> "$GITHUB_ENV"
+          echo "M13_GRANITE_TSFm_TORCH_REQUIREMENT=torch>=2.15,<2.16" >> "$GITHUB_ENV"
 
       - name: Verify pinned CPU-only TTM runtime and build frozen audit requirements
         run: |
           set -euo pipefail
           python -m pip check
           python - <<'PY'
+          import importlib.metadata
           import subprocess
           import sys
           from pathlib import Path
 
           import torch
 
-          expected_torch_build = "2.11.0+cpu"
+          expected_torch_build = "2.15.0+cpu"
+          expected_filelock = "4.3.3"
+          expected_setuptools = "84.2.1"
           actual_torch_build = str(torch.__version__)
           if actual_torch_build != expected_torch_build:
               raise SystemExit(
@@ -146,6 +178,22 @@ jobs:
               )
           if torch.version.cuda is not None or torch.cuda.is_available():
               raise SystemExit("m13_cuda_runtime_forbidden")
+          installed = {
+              "filelock": importlib.metadata.version("filelock"),
+              "setuptools": importlib.metadata.version("setuptools"),
+              "granite-tsfm": importlib.metadata.version("granite-tsfm"),
+          }
+          if installed["filelock"] != expected_filelock:
+              raise SystemExit("m13_filelock_version_mismatch:" + installed["filelock"])
+          if installed["setuptools"] != expected_setuptools:
+              raise SystemExit("m13_setuptools_version_mismatch:" + installed["setuptools"])
+          if installed["granite-tsfm"] != "0.3.12":
+              raise SystemExit("m13_granite_tsfm_version_mismatch:" + installed["granite-tsfm"])
+          requirements_metadata = importlib.metadata.requires("granite-tsfm") or []
+          if "torch<2.16,>=2.15" not in requirements_metadata and "torch>=2.15,<2.16" not in requirements_metadata:
+              raise SystemExit("m13_granite_torch_metadata_patch_not_installed")
+          if Path("/tmp/m13-granite-pyproject-sha256").read_text(encoding="utf-8").strip() != sys.environ.get("M13_GRANITE_TSFm_PYPROJECT_SHA256", ""):
+              raise SystemExit("m13_granite_metadata_hash_environment_mismatch")
 
           frozen = subprocess.run(
               [sys.executable, "-m", "pip", "freeze", "--all"],
@@ -164,12 +212,11 @@ jobs:
               package, version = line.split("==", 1)
               if not package or not version:
                   raise SystemExit("m13_invalid_frozen_dependency:" + line)
-              if package.lower().replace("_", "-") == "torch":
+              normalized_name = package.lower().replace("_", "-")
+              if normalized_name == "torch":
                   if version != expected_torch_build:
                       raise SystemExit("m13_torch_freeze_version_mismatch:" + version)
-                  # Audit metadata against the matching upstream release version.
-                  # The installed +cpu build is independently asserted above.
-                  line = "torch==2.11.0"
+                  line = "torch==2.15.0"
                   saw_torch = True
               requirements.append(line)
 
@@ -185,7 +232,12 @@ jobs:
               len(requirements),
               "packages; torch build:",
               actual_torch_build,
-              "; PyPI advisory version: 2.10.0",
+              "; filelock:",
+              installed["filelock"],
+              "; setuptools:",
+              installed["setuptools"],
+              "; Granite TSFM:",
+              installed["granite-tsfm"],
               sep="",
           )
           PY
@@ -231,6 +283,123 @@ jobs:
           assert safety["Champion"] is None
           assert safety["order_permission"] is False
           assert safety["trading_authorization"] == "NO-GO"
+          PY
+
+      - name: Smoke-test pinned TTM-R2 checkpoint and CPU inference on synthetic context
+        run: |
+          python - <<'PY'
+          from importlib import import_module
+          from pathlib import Path
+
+          import numpy as np
+          import pandas as pd
+          import torch
+
+          from research.ai_ensemble.ttm_risk import CONTEXT_LENGTH, PREDICTION_HORIZON
+          from scripts.run_ttm_r2_risk_research import (
+              INFERENCE_BATCH_SIZE,
+              MODEL_CONTEXT_LENGTH,
+              MODEL_ID,
+              MODEL_NATIVE_PREDICTION_LENGTH,
+              MODEL_REVISION,
+              MODEL_WEIGHTS_SHA256,
+              _load_pinned_model_weights,
+              _predict_context_only,
+              _validate_model_configuration,
+          )
+
+          if str(torch.__version__) != "2.15.0+cpu":
+              raise SystemExit("m13_runtime_smoke_torch_version_mismatch")
+          if torch.cuda.is_available() or torch.version.cuda is not None:
+              raise SystemExit("m13_runtime_smoke_cuda_forbidden")
+
+          hub = import_module("huggingface_hub")
+          revision, weights_sha256 = _load_pinned_model_weights(hub)
+          if revision != MODEL_REVISION or weights_sha256 != MODEL_WEIGHTS_SHA256:
+              raise SystemExit("m13_runtime_smoke_checkpoint_integrity_failed")
+
+          get_model_module = import_module("tsfm_public.toolkit.get_model")
+          model = get_model_module.get_model(
+              model_path=MODEL_ID,
+              context_length=MODEL_CONTEXT_LENGTH,
+              prediction_length=PREDICTION_HORIZON,
+              freq_prefix_tuning=False,
+              prefer_l1_loss=False,
+              prefer_longer_context=True,
+              model_revision=revision,
+          )
+          _validate_model_configuration(model)
+          model.to(torch.device("cpu"))
+          model.eval()
+
+          synthetic_rows = CONTEXT_LENGTH + PREDICTION_HORIZON
+          step = np.arange(synthetic_rows, dtype=np.float64)
+          synthetic_values = np.log1p(
+              1e-4 + 5e-5 * (1.0 + np.sin(step / 17.0))
+          )
+          synthetic_frame = pd.DataFrame({
+              "timestamp": pd.date_range(
+                  "2024-01-01T00:00:00Z",
+                  periods=synthetic_rows,
+                  freq="1h",
+              ),
+              "log1p_return_variance": synthetic_values,
+          })
+          tsfm_public = import_module("tsfm_public")
+          preprocessor = tsfm_public.TimeSeriesPreprocessor(
+              id_columns=[],
+              timestamp_column="timestamp",
+              target_columns=["log1p_return_variance"],
+              context_length=CONTEXT_LENGTH,
+              prediction_length=PREDICTION_HORIZON,
+              scaling=True,
+              scaler_type="standard",
+              encode_categorical=False,
+              freq="h",
+          )
+          preprocessor.train(synthetic_frame)
+          processed_frame = preprocessor.preprocess(synthetic_frame)
+          dataset = tsfm_public.ForecastDFDataset(
+              data=processed_frame,
+              id_columns=[],
+              timestamp_column="timestamp",
+              target_columns=["log1p_return_variance"],
+              context_length=CONTEXT_LENGTH,
+              prediction_length=PREDICTION_HORIZON,
+              stride=1,
+              enable_padding=False,
+              impute_method=None,
+          )
+          if len(dataset) < 1:
+              raise SystemExit("m13_runtime_smoke_synthetic_dataset_empty")
+          prediction = _predict_context_only(
+              model,
+              dataset,
+              [CONTEXT_LENGTH - 1],
+          )
+          if prediction.shape != (1, PREDICTION_HORIZON, 1):
+              raise SystemExit(
+                  "m13_runtime_smoke_prediction_shape_invalid:"
+                  + repr(prediction.shape)
+              )
+          if not np.isfinite(prediction).all():
+              raise SystemExit("m13_runtime_smoke_non_finite_prediction")
+          first_parameter = next(model.parameters())
+          if first_parameter.device.type != "cpu":
+              raise SystemExit("m13_runtime_smoke_model_not_on_cpu")
+          print({
+              "status": "PASS",
+              "model_id": MODEL_ID,
+              "revision": revision,
+              "weights_sha256": weights_sha256,
+              "torch_version": str(torch.__version__),
+              "granite_tsfm_version": import_module("importlib.metadata").version("granite-tsfm"),
+              "context_length": CONTEXT_LENGTH,
+              "prediction_horizon": PREDICTION_HORIZON,
+              "batch_size": INFERENCE_BATCH_SIZE,
+              "prediction_shape": tuple(prediction.shape),
+              "synthetic_only": True,
+          })
           PY
 
       - name: Run synthetic-only M13 and TTM-risk contract tests
