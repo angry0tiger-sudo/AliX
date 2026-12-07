@@ -487,7 +487,7 @@ def _entry_parameters(
         position_fraction = forecast.position_fraction
     else:
         stop_price = entry_price - STATIC_STOP_ATR_MULTIPLE * signal_atr
-        position_fraction = BASE_ALLOCATION_FRACTION_NAV
+        position_fraction = BASE_ALLOCATION_FRACTION
     target_price = entry_price + TARGET_ATR_MULTIPLE * signal_atr
     if (
         not np.isfinite(stop_price)
