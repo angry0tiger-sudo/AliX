@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_version": "alix.m14.cross-sectional-momentum-preregistration.v1",
+  "preregistration": {
+    "id": "ALIX-M14-NOBITEX-ALTCOIN-CROSS-SECTIONAL-MOMENTUM-01",
+    "phase": "M14",
+    "revision": "M14-CSM-R1.0",
+    "status": "PREREGISTERED_LOCKED",
+    "preregistered_utc_date": "2026-12-07",
+    "branch": "research/nobitex-hf-strategy",
+    "owner_directive": "Owner-authorized M14 cross-sectional momentum research on five fixed Nobitex USDT altcoin spot pairs, with BTCUSDT as benchmark only.",
+    "scope": "One fixed five-altcoin universe, one Ridge model, one top-two long-only portfolio rule, one fixed seven-day decision/holding horizon, and two registered round-trip cost scenarios. BTCUSDT is never eligible for selection or holding.",
+    "implementation_authorized": true,
+    "model_training_authorized": true,
+    "fit_authorized": true,
+    "inference_authorized": true,
+    "economic_backtest_authorized": true,
+    "data_acquisition_authorized": true,
+    "public_api_only": true,
+    "paid_data_purchase_authorized": false,
+    "external_venue_data_authorized": false,
+    "private_api_access_authorized": false,
+    "holdout_access_authorized": false,
+    "posthack_data_access_authorized": false,
+    "paper_orders_authorized": false,
+    "real_orders_authorized": false,
+    "local_execution_authorized": false,
+    "workflow_only_execution": true,
+    "post_lock_tuning_allowed": false,
+    "change_control": "Any change to symbols, data window, data source, feature definitions, target, model, alpha, ranking, rebalance cadence, weights, stop/take-profit, execution convention, costs, folds or economic gates requires a new superseding preregistration before any M14 economic result is inspected.",
+    "p_hacking_guard": "Exactly one fixed universe and one fixed model/strategy configuration are registered. No symbol substitution or dropping, parameter sweep, cost sweep beyond the two listed scenarios, fold exclusion, retrospective window selection or threshold tuning is permitted.",
+    "data_source_policy": "Daily altcoin OHLCV must be fetched only from Nobitex public GET /market/udf/history using resolution D. The fixed PRE-HACK window is used to avoid Holdout/Post-hack access. BTCUSDT benchmark data must be the previously committed immutable Nobitex PRE-HACK hourly dataset; no new BTC capture is authorized. No credential, private endpoint, paid data, external venue, synthetic fill, interpolation or backfill is permitted.",
+    "exploratory_status": "M14 is an exploratory PRE-HACK research experiment. It is not a fresh confirmatory holdout test and cannot create a Champion or trading authorization.",
+    "trial_count": 1,
+    "trial_id": "NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01"
+  },
+  "assets": {
+    "venue": "Nobitex",
+    "market_type": "Spot",
+    "quote_currency": "USDT",
+    "altcoin_universe": [
+      "ETHUSDT",
+      "ADAUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "LINKUSDT"
+    ],
+    "benchmark": {
+      "symbol": "BTCUSDT",
+      "role": "Benchmark only; excluded from model fitting, ranking and portfolio holdings.",
+      "csv_path": "data/nobitex/prehack/nobitex-btcusdt-1h.csv",
+      "csv_sha256": "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e"
+    }
+  },
+  "data": {
+    "provider": "Nobitex public UDF history API",
+    "endpoint": "/market/udf/history",
+    "resolution": "D",
+    "interval_seconds": 86400,
+    "requested_start_utc": "2021-10-31T20:30:00Z",
+    "requested_end_utc": "2025-06-17T20:30:00Z",
+    "requested_start_timestamp": 1635712200,
+    "requested_end_timestamp": 1750192200,
+    "minimum_history_days_per_altcoin": 730,
+    "history_shortfall_policy": "Record exact available range and row count for each fixed symbol. Never fabricate or fill missing candles. Use the complete common eligible history if sufficient for the locked training and OOS protocol; otherwise return BLOCKED_DATA with metrics N/A.",
+    "gap_policy": "Preserve raw returned candles and count native daily gaps. No interpolation or backfill. Model samples require complete contiguous feature and label windows; trade simulations require all seven daily execution bars. Skip invalid samples/periods without replacing any asset.",
+    "storage": {
+      "format": "CSV UTF-8",
+      "directory": "data/nobitex/prehack/m14/",
+      "immutability": "Append-only Git commit; acquisition workflow must fail if the destination directory already contains files.",
+      "integrity": "Per-symbol SHA-256, sidecar manifest, and aggregate manifest"
+    },
+    "btc_benchmark_policy": "Read only the existing BTCUSDT 1h immutable PRE-HACK CSV. Sample its hourly close at daily close boundaries; do not capture fresh BTC data."
+  },
+  "features": [
+    {
+      "name": "momentum_7d",
+      "formula": "close[t] / close[t-7] - 1",
+      "unit": "simple_return",
+      "lookback_daily_bars": 7
+    },
+    {
+      "name": "realized_volatility_30d",
+      "formula": "sample_std(log(close[k] / close[k-1]), k=t-29..t) * sqrt(365)",
+      "unit": "annualized_volatility",
+      "lookback_daily_returns": 30
+    },
+    {
+      "name": "liquidity_7d_quote_usdt",
+      "formula": "log1p(sum(close[k] * base_volume[k], k=t-6..t))",
+      "unit": "log_usdt_turnover",
+      "lookback_daily_bars": 7,
+      "rationale": "Convert base-asset volume to quote-notional turnover before cross-asset comparison."
+    }
+  ],
+  "target": {
+    "name": "forward_return_7d",
+    "formula": "open[t+8] / open[t+1] - 1",
+    "unit": "simple_return",
+    "description": "Seven-day forward return from the next daily candle open to the open eight daily timestamps after the feature candle. Labels enter training only after their exit timestamp is no later than the current decision timestamp."
+  },
+  "model": {
+    "estimator": "sklearn.linear_model.Ridge",
+    "alpha": 1.0,
+    "preprocessing": "StandardScaler fitted only on the expanding training sample at each rebalance",
+    "fit_scope": "Pooled historical panel across the five fixed altcoins only",
+    "refit_cadence": "At every seven-day rebalance timestamp",
+    "minimum_training_history_days": 365,
+    "minimum_training_rows": 250,
+    "label_purge_embargo_days": 8,
+    "randomness": "None; deterministic closed-form Ridge fit"
+  },
+  "portfolio": {
+    "decision_cadence_days": 7,
+    "cadence_anchor": "First timestamp with valid features for all five altcoins; subsequent decisions are exactly seven calendar days apart.",
+    "selection": "Select exactly two altcoins with the highest finite Ridge predicted forward returns; ties are broken by ascending symbol. Do not require predictions to be positive.",
+    "direction": "LONG_ONLY",
+    "weights": "Equal weight: 50% of portfolio NAV per selected asset at the scheduled entry.",
+    "entry": "Next daily candle open after the feature/decision candle closes.",
+    "time_exit": "Open at t+8 after seven complete daily holding bars.",
+    "stop_loss": 0.10,
+    "take_profit": 0.20,
+    "barrier_execution": "Evaluate each daily bar from entry through the seventh holding bar. If the opening price has gapped through the stop, exit at that open. Otherwise, if stop and target are both touched in one daily bar, assume the stop occurs first. Stop fills at stop price; target fills at target price. If neither barrier is touched, exit at the scheduled time-exit open.",
+    "costs": {
+      "type": "round_trip",
+      "scenarios_bps": [50, 90],
+      "application": "Subtract the full registered round-trip cost once from each completed asset trade simple return; cap loss at -100% of allocated notional."
+    },
+    "overlapping_positions": "No overlap is permitted between weekly cohorts; every position must exit within its seven-day holding window before the next cohort is entered. If a selected asset lacks a complete contiguous execution path, skip the entire rebalance cohort."
+  },
+  "validation": {
+    "method": "Expanding walk-forward",
+    "oos_start": "First seven-day rebalance timestamp at least 365 calendar days after the first common valid feature timestamp.",
+    "refit": "At each OOS rebalance, fit only on samples whose forward label exit timestamp is <= the decision timestamp.",
+    "folds": 4,
+    "folding": "Four chronological, contiguous time partitions over the fixed eligible OOS decision window; folds are diagnostic and none may be removed.",
+    "synthetic_tests_only": true
+  },
+  "economic_gates": {
+    "per_cost_scenario": {
+      "net_profit_factor_gte": 1.10,
+      "completed_asset_trades_gte": 50,
+      "max_drawdown_lte": 0.15
+    },
+    "overall_rule": "Both 50 bps and 90 bps scenarios must independently pass all three economic gates.",
+    "max_drawdown_definition": "Peak-to-trough drawdown of the compounded OOS portfolio NAV, with each weekly cohort return equal to the arithmetic average of the two net asset trade returns.",
+    "net_profit_factor_definition": "Sum of positive completed asset-level net simple returns divided by the absolute sum of negative completed asset-level net simple returns."
+  },
+  "safety": {
+    "Champion": null,
+    "order_permission": false,
+    "trading_authorization": "NO-GO",
+    "private_api_calls": 0,
+    "exchange_network_calls": 0,
+    "real_order_attempts": 0,
+    "paper_orders": 0,
+    "holdout_access": false,
+    "posthack_access": false,
+    "new_btc_capture": false,
+    "paid_services_or_data": false,
+    "main_branch_modification": false
+  }
+}
