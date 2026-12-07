@@ -159,6 +159,7 @@ jobs:
           python -m pip check
           python - <<'PY'
           import importlib.metadata
+          import os
           import subprocess
           import sys
           from pathlib import Path
@@ -192,7 +193,7 @@ jobs:
           requirements_metadata = importlib.metadata.requires("granite-tsfm") or []
           if "torch<2.16,>=2.15" not in requirements_metadata and "torch>=2.15,<2.16" not in requirements_metadata:
               raise SystemExit("m13_granite_torch_metadata_patch_not_installed")
-          if Path("/tmp/m13-granite-pyproject-sha256").read_text(encoding="utf-8").strip() != sys.environ.get("M13_GRANITE_TSFm_PYPROJECT_SHA256", ""):
+          if Path("/tmp/m13-granite-pyproject-sha256").read_text(encoding="utf-8").strip() != os.environ.get("M13_GRANITE_TSFm_PYPROJECT_SHA256", ""):
               raise SystemExit("m13_granite_metadata_hash_environment_mismatch")
 
           frozen = subprocess.run(
