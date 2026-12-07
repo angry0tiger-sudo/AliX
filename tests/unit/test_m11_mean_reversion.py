@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 import pandas as pd
 import pytest
-from typing import cast
 
 from scripts.run_m11_mean_reversion import (
     ADX_PERIOD,
