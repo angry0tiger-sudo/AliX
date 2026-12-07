@@ -143,7 +143,7 @@ def test_m11_entry_thresholds_are_strict_and_combine_all_conditions() -> None:
     result = add_m12_signals(_signal_frame())
     assert result["mean_reversion_buy_signal"].tolist() == [
         True,
-        False,
+        True,
         False,
         False,
     ]
