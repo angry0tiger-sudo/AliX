@@ -164,7 +164,6 @@ def test_ttm_forecast_result_is_an_explicit_risk_only_object() -> None:
     assert result.position_fraction == pytest.approx(0.5)
 
 
-
 def test_open_position_mark_to_market_includes_estimated_exit_fee() -> None:
     arrays = ReplayArrays(
         opened=np.asarray([100.0, 100.0, 115.0], dtype=np.float64),

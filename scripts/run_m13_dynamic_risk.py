@@ -245,9 +245,7 @@ def _oos_entry_signal_indices(data: pd.DataFrame) -> list[int]:
     indices: list[int] = []
     for start_index, end_index in bounds:
         indices.extend(
-            index
-            for index in range(start_index, end_index - 1)
-            if bool(signals[index])
+            index for index in range(start_index, end_index - 1) if bool(signals[index])
         )
     return indices
 
@@ -308,9 +306,7 @@ def dynamic_stop_price(entry_price: float, predicted_volatility_24h: float) -> f
         or predicted_volatility_24h <= 0.0
     ):
         raise ValueError("m13_dynamic_stop_inputs_invalid")
-    stop = entry_price * math.exp(
-        -DYNAMIC_STOP_MULTIPLE * predicted_volatility_24h
-    )
+    stop = entry_price * math.exp(-DYNAMIC_STOP_MULTIPLE * predicted_volatility_24h)
     if not np.isfinite(stop) or not 0.0 < stop < entry_price:
         raise ValueError("m13_dynamic_stop_price_invalid")
     return float(stop)
@@ -338,9 +334,10 @@ def build_ttm_forecast_from_variance(
     target_slice = hourly_return_variance[
         origin_index - PREDICTION_HORIZON + 1 : origin_index + 1
     ]
-    if target_slice.shape != (PREDICTION_HORIZON,) or not np.isfinite(
-        target_slice
-    ).all():
+    if (
+        target_slice.shape != (PREDICTION_HORIZON,)
+        or not np.isfinite(target_slice).all()
+    ):
         raise ValueError("m13_target_volatility_window_invalid")
     target_variance = float(np.sum(target_slice))
     if target_variance <= 0.0:
@@ -481,9 +478,7 @@ def _entry_parameters(
     if dynamic:
         if forecast is None:
             return None
-        stop_price = dynamic_stop_price(
-            entry_price, forecast.predicted_volatility_24h
-        )
+        stop_price = dynamic_stop_price(entry_price, forecast.predicted_volatility_24h)
         position_fraction = forecast.position_fraction
     else:
         stop_price = entry_price - STATIC_STOP_ATR_MULTIPLE * signal_atr
@@ -554,12 +549,9 @@ def _mark_trade_equity_curve(
                 1.0 - half_side_cost
             )
         else:
-            marked_equity = (
-                cash_after_entry
-                + quantity
-                * float(arrays.close[mark_index])
-                * (1.0 - half_side_cost)
-            )
+            marked_equity = cash_after_entry + quantity * float(
+                arrays.close[mark_index]
+            ) * (1.0 - half_side_cost)
         if not np.isfinite(marked_equity) or marked_equity <= 0.0:
             raise RuntimeError("m13_mark_to_market_equity_invalid")
         marked_values.append(float(marked_equity))
@@ -590,9 +582,7 @@ def _build_trade_record(
         "stop_price": entry.stop_price,
         "target_price": entry.target_price,
         "position_fraction": entry.position_fraction,
-        "risk_multiplier": (
-            forecast.risk_multiplier if forecast is not None else 1.0
-        ),
+        "risk_multiplier": (forecast.risk_multiplier if forecast is not None else 1.0),
         "predicted_volatility_24h": (
             forecast.predicted_volatility_24h if forecast is not None else None
         ),
@@ -622,9 +612,7 @@ def _simulate_one_trade(
     allocation = equity_before_entry * entry.position_fraction
     quantity = allocation / (entry.entry_price * (1.0 + half_side_cost))
     cash_after_entry = equity_before_entry - allocation
-    exit_index, exit_price, exit_reason = _find_trade_exit(
-        arrays, entry, end_index
-    )
+    exit_index, exit_price, exit_reason = _find_trade_exit(arrays, entry, end_index)
     marked_values = _mark_trade_equity_curve(
         arrays,
         entry,
@@ -864,8 +852,7 @@ def build_report(
             "comparison": _scenario_comparison(baseline, dynamic),
         }
     overall_pass = all(
-        item["dynamic_risk"]["verdict"] == "PASS"
-        for item in scenarios.values()
+        item["dynamic_risk"]["verdict"] == "PASS" for item in scenarios.values()
     )
     warmup_rows = _warmup_end(len(four_hour))
     return {
@@ -879,9 +866,7 @@ def build_report(
             else "ECONOMIC_GATES_NOT_PASSED"
         ),
         "configuration": {
-            "preregistration_path": str(
-                CONFIG_PATH.relative_to(ROOT)
-            ),
+            "preregistration_path": str(CONFIG_PATH.relative_to(ROOT)),
             "preregistration_sha256": EXPECTED_CONFIG_SHA256,
             "source_csv_sha256": data_sha256,
             "source_manifest_sha256": manifest_sha256,
@@ -962,7 +947,13 @@ def main() -> int:
             key: {
                 cost: {
                     metric: value[cost][metric]
-                    for metric in ("NetPF", "MaxDD_pct", "Trades", "Stable_Folds", "verdict")
+                    for metric in (
+                        "NetPF",
+                        "MaxDD_pct",
+                        "Trades",
+                        "Stable_Folds",
+                        "verdict",
+                    )
                 }
                 for cost, value in item.items()
                 if cost in {"baseline_m10_fixed_risk", "dynamic_risk"}
