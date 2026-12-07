@@ -1,1 +1,1 @@
-One-time owner-authorized M14 daily Nobitex PRE-HACK acquisition trigger. No schedule. Five preregistered altcoins only. Existing BTC benchmark is not recaptured. No Holdout or Post-hack access.
+Retry one-time M14 daily Nobitex acquisition after workflow expression correction. Fixed five symbols, PRE-HACK cutoff, public API only, and immutable CSV/hash manifests.
