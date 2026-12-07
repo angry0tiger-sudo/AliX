@@ -338,7 +338,8 @@ def add_mean_reversion_indicators(frame: pd.DataFrame) -> pd.DataFrame:
     required = {"date", "open", "high", "low", "close", "volume"}
     if not required.issubset(frame.columns):
         raise ValueError("m11_ohlcv_columns_missing")
-    if len(frame) < BOLLINGER_PERIOD + RSI_PERIOD + ADX_PERIOD * 2:
+    minimum_history = max(BOLLINGER_PERIOD, RSI_PERIOD + 1, ADX_PERIOD * 2)
+    if len(frame) < minimum_history:
         raise ValueError("m11_indicator_history_too_short")
     result = _bollinger_columns(frame.reset_index(drop=True))
     result["rsi_14"] = _rsi_column(result["close"].to_numpy(dtype=np.float64))
