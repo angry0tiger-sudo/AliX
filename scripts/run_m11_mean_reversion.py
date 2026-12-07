@@ -580,17 +580,13 @@ def _simulate_fold(
             fee,
         )
         if decision is None:
-            equity_curve.append(
-                _mark_open_position(position, float(close[index]), fee)
-            )
+            equity_curve.append(_mark_open_position(position, float(close[index]), fee))
             index += 1
             continue
 
         if decision.marked_equity_before_exit is not None:
             equity_curve.append(decision.marked_equity_before_exit)
-        cash, trade = _finish_trade(
-            dates, position, decision, round_trip_cost_bps, fee
-        )
+        cash, trade = _finish_trade(dates, position, decision, round_trip_cost_bps, fee)
         trades.append(trade)
         equity_curve.append(cash)
         position = None
