@@ -1,0 +1,176 @@
+name: M14 Daily Nobitex Altcoin Acquisition
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/nobitex-hf-strategy
+    paths:
+      - docs/research/M14_DAILY_ACQUISITION_TRIGGER.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alix-m14-daily-acquisition
+  cancel-in-progress: false
+
+jobs:
+  standard-ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: read
+
+  acquire-daily:
+    needs: standard-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      actions: read
+    env:
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout exact CI-approved commit
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Confirm immutable destination is unused
+        run: |
+          set -euo pipefail
+          if [ -d data/nobitex/prehack/m14 ] && [ -n "$(find data/nobitex/prehack/m14 -mindepth 1 -print -quit)" ]; then
+            echo "M14 destination is already populated; refusing overwrite."
+            exit 1
+          fi
+
+      - name: Fetch five registered daily histories from Nobitex public UDF
+        run: |
+          set -euo pipefail
+          python -m scripts.fetch_m14_nobitex_daily \
+            --output-dir data/nobitex/prehack/m14 \
+            --commit-sha "$GITHUB_SHA"
+
+      - name: Verify CSV hashes, manifests, symbols and report coverage
+        run: |
+          python - <<'PY'
+          import csv
+          import hashlib
+          import json
+          from pathlib import Path
+
+          root = Path("data/nobitex/prehack/m14")
+          symbols = ("ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT")
+          start = 1635712200
+          cutoff = 1750192200
+
+          aggregate_path = root / "m14_data_manifest.json"
+          checksum_path = root / "m14_data_manifest.json.sha256"
+          assert aggregate_path.is_file(), "m14_aggregate_manifest_missing"
+          assert checksum_path.is_file(), "m14_aggregate_manifest_checksum_missing"
+          aggregate_hash = hashlib.sha256(aggregate_path.read_bytes()).hexdigest()
+          assert checksum_path.read_text(encoding="utf-8").split()[0] == aggregate_hash
+          aggregate = json.loads(aggregate_path.read_text(encoding="utf-8"))
+          assert set(aggregate["symbols"]) == set(symbols)
+          assert aggregate["resolution"] == "D"
+          assert aggregate["provider"] == "Nobitex public UDF history API"
+          assert aggregate["data_scope"] == "PRE_HACK_ONLY"
+          assert aggregate["requested_start_timestamp"] == start
+          assert aggregate["requested_end_timestamp"] == cutoff
+          assert aggregate["source_policy"] == "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
+          assert aggregate["new_btc_capture"] is False
+          assert aggregate["private_api_calls"] == 0
+          assert aggregate["external_venue_calls"] == 0
+          assert aggregate["holdout_access"] is False
+          assert aggregate["posthack_access"] is False
+          assert aggregate["paper_orders"] == 0
+          assert aggregate["real_order_attempts"] == 0
+          assert aggregate["Champion"] is None
+          assert aggregate["order_permission"] is False
+          assert aggregate["trading_authorization"] == "NO-GO"
+
+          any_history_shortfall = False
+          for symbol in symbols:
+              stem = f"{symbol.lower()}_1d"
+              csv_path = root / f"{stem}.csv"
+              manifest_path = root / f"{stem}.manifest.json"
+              assert csv_path.is_file(), f"{symbol}_csv_missing"
+              assert manifest_path.is_file(), f"{symbol}_manifest_missing"
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+              assert manifest["symbol"] == symbol
+              assert manifest["provider"] == "Nobitex public UDF history API"
+              assert manifest["resolution"] == "D"
+              assert manifest["data_scope"] == "PRE_HACK_ONLY"
+              assert manifest["source_policy"] == "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
+              assert manifest["csv_sha256"] == digest
+              assert manifest["private_api_calls"] == 0
+              assert manifest["external_venue_calls"] == 0
+              assert manifest["holdout_access"] is False
+              assert manifest["posthack_access"] is False
+              assert manifest["real_order_attempts"] == 0
+              assert manifest["paper_orders"] == 0
+              assert manifest["Champion"] is None
+              assert manifest["order_permission"] is False
+              assert manifest["trading_authorization"] == "NO-GO"
+              assert manifest["row_count"] > 0, f"{symbol}_has_no_daily_candles"
+
+              with csv_path.open(encoding="utf-8", newline="") as stream:
+                  row_count = sum(1 for _ in csv.DictReader(stream))
+              assert row_count == manifest["row_count"]
+              assert manifest["start_timestamp"] >= start
+              assert manifest["end_candle_close_timestamp"] <= cutoff
+              assert manifest["last_candle_completed_by_cutoff"] is True
+              assert len(digest) == 64
+              any_history_shortfall |= not manifest["minimum_two_year_history_met"]
+
+              print(
+                  f"{symbol}: rows={row_count}, history_days={manifest['history_days']}, "
+                  f"two_years={manifest['minimum_two_year_history_met']}, "
+                  f"missing_daily_intervals={manifest['missing_daily_intervals']}, "
+                  f"request_errors={len(manifest['request_errors'])}, sha256={digest}"
+              )
+              for error in manifest["request_errors"]:
+                  print(f"{symbol} request warning: {error}")
+
+          assert aggregate["capture_status"] in ("COMPLETE", "PARTIAL")
+          print(f"aggregate_manifest_sha256={aggregate_hash}")
+          print(
+              "HISTORY_SHORTFALL: at least one asset has under 730 days; "
+              "retain and report actual coverage without padding."
+              if any_history_shortfall
+              else "TWO_YEAR_HISTORY: all five assets meet the 730-day minimum."
+          )
+          PY
+
+      - name: Upload immutable CSVs and manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-m14-daily-nobitex-prehack-\${{ github.run_id }}
+          path: data/nobitex/prehack/m14/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Commit immutable M14 daily data to research branch
+        if: success()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/nobitex/prehack/m14/
+          if git diff --cached --quiet; then
+            echo "No M14 dataset files were produced."
+            exit 1
+          fi
+          git commit -m "data(m14): retain immutable Nobitex daily altcoin panel"
+          git push origin HEAD:refs/heads/research/nobitex-hf-strategy
