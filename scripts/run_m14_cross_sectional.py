@@ -397,9 +397,7 @@ def _evaluate_cost(
             "completed_asset_trades_gte_50": (
                 int(overall["completed_asset_trades"] or 0) >= 50
             ),
-            "max_drawdown_lte_15pct": (
-                float(overall["max_drawdown"] or 0.0) <= 0.15
-            ),
+            "max_drawdown_lte_15pct": (float(overall["max_drawdown"] or 0.0) <= 0.15),
         },
         "cohort_count": len(cohort_rows),
     }
