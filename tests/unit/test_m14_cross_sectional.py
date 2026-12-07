@@ -7,6 +7,7 @@ import pytest
 
 from scripts.run_m14_cross_sectional import (
     _has_daily_window,
+    _validate_minimum_history_registration,
     apply_round_trip_cost,
     calculate_metrics,
     select_top_two,
@@ -155,3 +156,21 @@ def test_feature_and_execution_windows_reject_large_daily_gaps() -> None:
     )
 
     assert not _has_daily_window(timestamps, 0, 3)
+
+
+
+def test_minimum_history_reads_the_registered_adr094_key() -> None:
+    _validate_minimum_history_registration(
+        {"data": {"minimum_history_days_per_altcoin": 730}}
+    )
+
+
+def test_minimum_history_rejects_missing_or_changed_registration() -> None:
+    with pytest.raises(ValueError, match="minimum_history_missing"):
+        _validate_minimum_history_registration(
+            {"data": {"minimum_history_days_per_symbol": 730}}
+        )
+    with pytest.raises(ValueError, match="minimum_history_changed"):
+        _validate_minimum_history_registration(
+            {"data": {"minimum_history_days_per_altcoin": 365}}
+        )
