@@ -412,7 +412,7 @@ jobs:
         run: pytest tests/unit/test_m13_dynamic_risk.py tests/unit/test_ttm_risk.py -q
 
       - name: Run registered M13 TTM-R2 dynamic risk replay at 50 and 90 bps
-        run: python scripts/run_m13_dynamic_risk.py --output artifacts/m13/m13_dynamic_risk_report.json
+        run: PYTHONPATH="$GITHUB_WORKSPACE" python scripts/run_m13_dynamic_risk.py --output artifacts/m13/m13_dynamic_risk_report.json
 
       - name: Write economic and baseline comparison summary
         if: success()
