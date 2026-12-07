@@ -80,8 +80,12 @@ def test_rsi_wilder_reaches_one_hundred_and_zero_for_monotonic_moves() -> None:
     downward["high"] = close_down + 1.0
     downward["low"] = close_down - 1.0
     downward["close"] = close_down
-    assert add_mean_reversion_indicators(upward).loc[59, "rsi_14"] == pytest.approx(100.0)
-    assert add_mean_reversion_indicators(downward).loc[59, "rsi_14"] == pytest.approx(0.0)
+    assert add_mean_reversion_indicators(upward).loc[59, "rsi_14"] == pytest.approx(
+        100.0
+    )
+    assert add_mean_reversion_indicators(downward).loc[59, "rsi_14"] == pytest.approx(
+        0.0
+    )
 
 
 def test_flat_price_series_has_neutral_rsi_and_zero_adx() -> None:
@@ -161,5 +165,7 @@ def test_position_uses_fifty_percent_nav_including_entry_fee() -> None:
     )
     assert position is not None
     assert position.cash_after_entry == pytest.approx(500.0)
-    assert position.quantity * position.entry_price * (1.0 + 0.0025) == pytest.approx(500.0)
+    assert position.quantity * position.entry_price * (1.0 + 0.0025) == pytest.approx(
+        500.0
+    )
     assert position.stop_price == pytest.approx(96.0)

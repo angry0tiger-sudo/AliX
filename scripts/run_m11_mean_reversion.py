@@ -19,8 +19,12 @@ DATA_PATH = ROOT / "data/nobitex/prehack/nobitex-btcusdt-1h.csv"
 MANIFEST_PATH = ROOT / "data/nobitex/prehack/nobitex-btcusdt-1h.manifest.json"
 
 TRIAL_ID = "M11-MEAN-REVERSION-BTCUSDT-1H-01"
-EXPECTED_CONFIG_SHA256 = "b70a1ca390cb5729cfe48588fe8afe2008e07c527a294b23e67f328c867b375a"
-EXPECTED_DATA_SHA256 = "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e"
+EXPECTED_CONFIG_SHA256 = (
+    "b70a1ca390cb5729cfe48588fe8afe2008e07c527a294b23e67f328c867b375a"
+)
+EXPECTED_DATA_SHA256 = (
+    "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e"
+)
 EXPECTED_SOURCE_ROWS = 31_801
 EXPECTED_SOURCE_START = "2021-10-31T20:30:00Z"
 EXPECTED_SOURCE_END = "2025-06-17T20:30:00Z"
@@ -174,9 +178,7 @@ def load_locked_source_frame() -> tuple[pd.DataFrame, dict[str, Any], str]:
     return frame.reset_index(drop=True), manifest, manifest_sha256
 
 
-def _wilder_rma(
-    values: NDArray[np.float64], period: int
-) -> NDArray[np.float64]:
+def _wilder_rma(values: NDArray[np.float64], period: int) -> NDArray[np.float64]:
     result = np.full(len(values), np.nan, dtype=np.float64)
     valid_indices = np.flatnonzero(np.isfinite(values))
     if valid_indices.size < period:
@@ -196,9 +198,9 @@ def _wilder_rma(
 def _bollinger_columns(frame: pd.DataFrame) -> pd.DataFrame:
     close = frame["close"].astype(np.float64)
     middle = close.rolling(BOLLINGER_PERIOD, min_periods=BOLLINGER_PERIOD).mean()
-    deviation = close.rolling(
-        BOLLINGER_PERIOD, min_periods=BOLLINGER_PERIOD
-    ).std(ddof=0)
+    deviation = close.rolling(BOLLINGER_PERIOD, min_periods=BOLLINGER_PERIOD).std(
+        ddof=0
+    )
     result = frame.copy()
     result["bollinger_middle"] = middle
     result["bollinger_upper"] = middle + BOLLINGER_STDDEV * deviation
@@ -251,12 +253,12 @@ def _directional_movement(
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     upward = np.diff(high, prepend=np.nan)
     downward = -np.diff(low, prepend=np.nan)
-    plus_dm = np.where(
-        (upward > downward) & (upward > 0.0), upward, 0.0
-    ).astype(np.float64)
-    minus_dm = np.where(
-        (downward > upward) & (downward > 0.0), downward, 0.0
-    ).astype(np.float64)
+    plus_dm = np.where((upward > downward) & (upward > 0.0), upward, 0.0).astype(
+        np.float64
+    )
+    minus_dm = np.where((downward > upward) & (downward > 0.0), downward, 0.0).astype(
+        np.float64
+    )
     plus_dm[0] = np.nan
     minus_dm[0] = np.nan
     return plus_dm, minus_dm
@@ -320,9 +322,7 @@ def add_mean_reversion_signals(frame: pd.DataFrame) -> pd.DataFrame:
     result["bollinger_exit_signal"] = (
         result["close"] >= result["bollinger_middle"]
     ).fillna(False)
-    result["rsi_exit_signal"] = (
-        result["rsi_14"] > RSI_EXIT_MINIMUM
-    ).fillna(False)
+    result["rsi_exit_signal"] = (result["rsi_14"] > RSI_EXIT_MINIMUM).fillna(False)
     return result
 
 
@@ -333,9 +333,7 @@ def add_mean_reversion_indicators(frame: pd.DataFrame) -> pd.DataFrame:
     if len(frame) < BOLLINGER_PERIOD + RSI_PERIOD + ADX_PERIOD * 2:
         raise ValueError("m11_indicator_history_too_short")
     result = _bollinger_columns(frame.reset_index(drop=True))
-    result["rsi_14"] = _rsi_column(
-        result["close"].to_numpy(dtype=np.float64)
-    )
+    result["rsi_14"] = _rsi_column(result["close"].to_numpy(dtype=np.float64))
     result = _adx_atr_columns(result)
     return add_mean_reversion_signals(result)
 
@@ -385,8 +383,7 @@ def _create_position(
 
 def _ending_equity(position: Position, exit_price: float, fee: float) -> float:
     return float(
-        position.cash_after_entry
-        + position.quantity * exit_price * (1.0 - fee)
+        position.cash_after_entry + position.quantity * exit_price * (1.0 - fee)
     )
 
 
@@ -477,8 +474,13 @@ def _simulate_fold(
             cash = _ending_equity(position, exit_price, fee)
             trades.append(
                 _build_trade_record(
-                    dates, position, index, exit_price, exit_reason,
-                    round_trip_cost_bps, cash
+                    dates,
+                    position,
+                    index,
+                    exit_price,
+                    exit_reason,
+                    round_trip_cost_bps,
+                    cash,
                 )
             )
             equity_curve.append(cash)
@@ -491,8 +493,13 @@ def _simulate_fold(
             cash = _ending_equity(position, exit_price, fee)
             trades.append(
                 _build_trade_record(
-                    dates, position, index, exit_price, "fold_end_liquidation",
-                    round_trip_cost_bps, cash
+                    dates,
+                    position,
+                    index,
+                    exit_price,
+                    "fold_end_liquidation",
+                    round_trip_cost_bps,
+                    cash,
                 )
             )
             equity_curve.append(cash)
@@ -501,10 +508,9 @@ def _simulate_fold(
             continue
 
         if bool(bollinger_exits[index]) or bool(rsi_exits[index]):
-            marked_equity = (
-                position.cash_after_entry
-                + position.quantity * float(close[index]) * (1.0 - fee)
-            )
+            marked_equity = position.cash_after_entry + position.quantity * float(
+                close[index]
+            ) * (1.0 - fee)
             equity_curve.append(float(marked_equity))
             exit_index = index + 1
             exit_price = float(opened[exit_index])
@@ -516,18 +522,22 @@ def _simulate_fold(
             cash = _ending_equity(position, exit_price, fee)
             trades.append(
                 _build_trade_record(
-                    dates, position, exit_index, exit_price, exit_reason,
-                    round_trip_cost_bps, cash
+                    dates,
+                    position,
+                    exit_index,
+                    exit_price,
+                    exit_reason,
+                    round_trip_cost_bps,
+                    cash,
                 )
             )
             position = None
             index += 1
             continue
 
-        marked_equity = (
-            position.cash_after_entry
-            + position.quantity * float(close[index]) * (1.0 - fee)
-        )
+        marked_equity = position.cash_after_entry + position.quantity * float(
+            close[index]
+        ) * (1.0 - fee)
         equity_curve.append(float(marked_equity))
         index += 1
 
@@ -572,9 +582,7 @@ def _fold_bounds(row_count: int) -> list[tuple[int, int]]:
     if row_count < FOLD_COUNT * 20:
         raise ValueError("m11_history_too_short_for_walk_forward")
     warmup_end = int(np.floor(row_count * WARMUP_FRACTION))
-    boundaries = np.linspace(
-        warmup_end, row_count, FOLD_COUNT + 1, dtype=np.int64
-    )
+    boundaries = np.linspace(warmup_end, row_count, FOLD_COUNT + 1, dtype=np.int64)
     return [
         (int(boundaries[index]), int(boundaries[index + 1]))
         for index in range(FOLD_COUNT)
@@ -618,17 +626,14 @@ def evaluate_cost_scenario(
 ) -> dict[str, Any]:
     if round_trip_cost_bps not in COST_SCENARIOS_BPS:
         raise ValueError("m11_unregistered_cost_scenario")
-    trades, folds, equity_curve = _evaluate_fold_sequence(
-        data, round_trip_cost_bps
-    )
+    trades, folds, equity_curve = _evaluate_fold_sequence(data, round_trip_cost_bps)
     net_profit_factor = _profit_factor(trades)
     max_drawdown = _max_drawdown_percent(equity_curve)
     total_trades = len(trades)
     net_pnl = float(equity_curve[-1] - INITIAL_EQUITY_USDT)
     gates = {
         "NetPF_ge_1_10": (
-            net_profit_factor is not None
-            and net_profit_factor >= NET_PF_MINIMUM
+            net_profit_factor is not None and net_profit_factor >= NET_PF_MINIMUM
         ),
         "Trades_ge_100": total_trades >= TRADES_MINIMUM,
         "MaxDD_le_15pct": max_drawdown <= MAX_DRAWDOWN_PERCENT_MAXIMUM,
@@ -659,9 +664,7 @@ def build_report(
         str(int(cost)): evaluate_cost_scenario(indicators, cost)
         for cost in COST_SCENARIOS_BPS
     }
-    overall_pass = all(
-        scenario["verdict"] == "PASS" for scenario in scenarios.values()
-    )
+    overall_pass = all(scenario["verdict"] == "PASS" for scenario in scenarios.values())
     warmup_rows = int(np.floor(len(hourly_frame) * WARMUP_FRACTION))
     return {
         "schema_version": "alix.m11.mean-reversion-evaluation.v1",
@@ -743,9 +746,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True, help="JSON report output")
     args = parser.parse_args()
     hourly, manifest, manifest_sha256 = load_locked_source_frame()
-    report = build_report(
-        hourly, manifest, EXPECTED_DATA_SHA256, manifest_sha256
-    )
+    report = build_report(hourly, manifest, EXPECTED_DATA_SHA256, manifest_sha256)
     write_report(args.output, report)
     summary = {
         "report": str(args.output),
