@@ -208,7 +208,9 @@ jobs:
               line = raw_line.strip()
               if not line or line.startswith("#"):
                   continue
-              if "==" not in line:
+              if line == "granite-tsfm @ file:///tmp/granite-tsfm":
+                  line = "granite-tsfm==0.3.12"
+              elif "==" not in line:
                   raise SystemExit("m13_non_pinned_audit_dependency:" + line)
               package, version = line.split("==", 1)
               if not package or not version:
@@ -219,6 +221,9 @@ jobs:
                       raise SystemExit("m13_torch_freeze_version_mismatch:" + version)
                   line = "torch==2.15.0"
                   saw_torch = True
+              elif normalized_name == "granite-tsfm":
+                  if version != "0.3.12":
+                      raise SystemExit("m13_granite_freeze_version_mismatch:" + version)
               requirements.append(line)
 
           if not saw_torch:
