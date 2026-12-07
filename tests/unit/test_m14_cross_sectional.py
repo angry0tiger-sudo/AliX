@@ -138,7 +138,6 @@ def test_metrics_use_asset_trades_and_compounded_cohort_nav() -> None:
     assert metrics["max_drawdown"] == pytest.approx(0.0)
 
 
-
 @pytest.mark.parametrize("delta", [82_800, 86_400, 90_000])
 def test_feature_and_execution_windows_accept_daily_dst_boundaries(delta: int) -> None:
     timestamps = np.asarray(
