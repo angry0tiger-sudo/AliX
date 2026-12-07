@@ -1,0 +1,203 @@
+{
+  "schema_version": "alix.m13.dynamic-risk-sizing-preregistration.v1",
+  "trial_id": "M13-DYNAMIC-RISK-TTM-R2-DONCHIAN-BTCUSDT-4H-01",
+  "phase": "M13",
+  "status": "LOCKED_PREREGISTERED_NOT_YET_EVALUATED",
+  "registered_date_utc": "2026-12-07",
+  "owner_decision": "TTM_R2_DYNAMIC_POSITION_SIZING_AND_VOLATILITY_BASED_STOP_ON_M10_DONCHIAN",
+  "hypothesis": "Applying the frozen zero-shot TTM-R2 24h volatility forecast only to position sizing and stop distance on the fixed M10 BTCUSDT 4h Donchian(20/10)+ATR(14/50) entry rule will reduce maximum drawdown versus the fixed-size M10 baseline without destroying its after-cost edge, and may pass the registered economic gates.",
+  "market": {
+    "venue": "Nobitex",
+    "market_type": "SPOT",
+    "symbol": "BTCUSDT",
+    "timeframe": "4h",
+    "direction": "LONG_ONLY",
+    "leverage": 1,
+    "maximum_concurrent_positions": 1,
+    "initial_equity_usdt": 1000
+  },
+  "data": {
+    "source": "EXISTING_REPOSITORY_DATA_ONLY",
+    "source_file": "data/nobitex/prehack/nobitex-btcusdt-1h.csv",
+    "source_manifest": "data/nobitex/prehack/nobitex-btcusdt-1h.manifest.json",
+    "source_csv_sha256": "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e",
+    "source_manifest_sha256": "b50fea25f30d282c2eafcb262751367e11d6490eda0d463de5926b660eaf1a26",
+    "source_manifest_scope": "PRE_HACK_NOBITEX_ONLY",
+    "source_interval": "1h",
+    "source_row_count": 31801,
+    "source_start_utc": "2021-10-31T20:30:00Z",
+    "source_end_utc": "2025-06-17T20:30:00Z",
+    "four_hour_aggregation": "CONSECUTIVE_NON_OVERLAPPING_GROUPS_OF_FOUR_HOURLY_CANDLES_ANCHORED_AT_FIRST_SOURCE_ROW; OPEN_FIRST; HIGH_MAX; LOW_MIN; CLOSE_LAST; VOLUME_SUM; OUTPUT_TIMESTAMP_LAST_SOURCE_TIMESTAMP_PLUS_ONE_HOUR",
+    "incomplete_tail_policy": "DROP_INCOMPLETE_GROUP; NEVER_FILL_OR_INTERPOLATE",
+    "expected_4h_bars": 7950,
+    "permitted_fields": [
+      "date",
+      "open",
+      "high",
+      "low",
+      "close"
+    ],
+    "volume_usage": "NOT_USED_BY_SIGNALS_OR_SIZING",
+    "data_authority": "PUBLIC_HISTORICAL_MARKET_DATA_ONLY_NOT_ACCOUNT_ORDER_OR_FILL_TRUTH",
+    "excluded_data": [
+      "HOLDOUT",
+      "POST_HACK",
+      "PRIVATE_API",
+      "NEW_CAPTURE",
+      "OTHER_EXCHANGE_MARKET_DATA"
+    ]
+  },
+  "base_strategy": {
+    "parent_trial": "M10-DONCHIAN-REGIME-BTCUSDT-4H-01",
+    "parent_trial_disposition": "CLOSED_NO_GO_IN_ADR_084; M13_IS_A_NEW_RISK_MANAGEMENT_TRIAL_NOT_A_REOPENING_OF_M10",
+    "entry": {
+      "channel_period_bars": 20,
+      "condition": "CLOSE_T_STRICTLY_GREATER_THAN_MAX_HIGH_OF_PREVIOUS_20_COMPLETED_4H_BARS_EXCLUDING_T",
+      "volatility_regime": "WILDER_ATR14_T_STRICTLY_GREATER_THAN_TRAILING_SMA50_OF_ATR14_THROUGH_T",
+      "signal_evaluation": "COMPLETED_4H_BARS_ONLY",
+      "execution": "ENTER_AT_OPEN_OF_NEXT_4H_BAR"
+    },
+    "exit": {
+      "donchian_channel_period_bars": 10,
+      "condition": "CLOSE_T_STRICTLY_LESS_THAN_MIN_LOW_OF_PREVIOUS_10_COMPLETED_4H_BARS_EXCLUDING_T",
+      "execution": "EXIT_AT_OPEN_OF_NEXT_4H_BAR",
+      "fold_end": "FORCE_LIQUIDATE_AT_FINAL_OOS_BAR_CLOSE"
+    },
+    "indicators": {
+      "atr_period": 14,
+      "atr_method": "WILDER_RMA_SEEDED_BY_FIRST_14_TRUE_RANGE_SIMPLE_AVERAGE",
+      "atr_reference": "TRAILING_SMA_OF_CURRENT_AND_PREVIOUS_49_VALID_ATR14_VALUES",
+      "lookahead_policy": "ALL_ENTRIES_EXITS_AND_ATR_REFERENCES_USE_DATA_AVAILABLE_AT_OR_BEFORE_SIGNAL_BAR_CLOSE"
+    }
+  },
+  "ttm_r2_model": {
+    "model_id": "ibm-granite/granite-timeseries-ttm-r2",
+    "model_branch_description": "main (512-96-r2)",
+    "immutable_revision": "d6a79570cac0f33d526601cd3a0fc7c80a8f9a2f",
+    "weights_sha256": "a706726a7eb01bbcb42994b7dcb3c06ea9557898dbae8d480eb04fe8ccb89710",
+    "mode": "ZERO_SHOT_FROZEN_WEIGHTS",
+    "fine_tuned_on_nobitex": false,
+    "inference_device": "CPU",
+    "model_context_length_hours": 512,
+    "native_prediction_length": 96,
+    "prediction_filter_length_hours": 24,
+    "inference_batch_size": 16,
+    "input_interval": "1h",
+    "target_series": "log1p((log(close_t/close_t_minus_1))^2)",
+    "inverse_transform": "INVERSE_SCALE_LOG1P_VARIANCE; APPLY_TRAINING_ONLY_POSITIVE_1ST_PERCENTILE_FLOOR_PER_HOUR; EXP_M1; SUM_NEXT_24_HOURLY_VARIANCES",
+    "predicted_volatility": "SQRT_OF_SUMMED_TTM_FORECAST_24H_HOURLY_VARIANCES",
+    "prediction_timing": "AT_EACH_VALID_M10_DONCHIAN_ENTRY_SIGNAL_CLOSE; FORECAST_ORIGIN_IS_LAST_HOURLY_RETURN_OBSERVATION_AVAILABLE_AT_THAT_4H_CLOSE",
+    "4h_to_ttm_origin_mapping": "FOR_4H_SIGNAL_BAR_INDEX_I, USE_RISK_TARGET_FRAME_ORIGIN=(4*I+2); TARGET_FRAME_DROPS_THE_FIRST_UNDEFINED_HOURLY_RETURN",
+    "context_policy": "ONLY_THE_PREVIOUS_512_HOURLY_RETURN_TARGETS_UP_TO_AND_INCLUDING_THE_SIGNAL_CLOSE_ARE_EXPOSED_TO_TTM; FUTURE_TARGET_COLUMNS_ARE_STRIPPED_BEFORE_MODEL_CALL",
+    "preprocessor": {
+      "scaler": "STANDARD",
+      "frequency": "h",
+      "fit_window": "INITIAL_20_PERCENT_4H_WARMUP_ONLY",
+      "expected_4h_warmup_bars": 1590,
+      "expected_hourly_source_warmup_rows": 6360,
+      "risk_target_frame_train_rows": 6359,
+      "positive_target_floor_quantile": 0.01,
+      "fit_is_preprocessing_only": true
+    },
+    "forecast_eligibility": "ORIGIN_MUST_HAVE_512_PAST_HOURLY_TARGETS_AND_A_VALID_24H_FORECAST_DATASET_WINDOW; OTHERWISE_FAIL_CLOSED_AND_DO_NOT_ENTER",
+    "role": "RISK_ONLY; CANNOT_CREATE_FILTER_REVERSE_OR_TIME_ENTRY_SIGNALS"
+  },
+  "dynamic_risk_management": {
+    "base_allocation_fraction_nav": 1,
+    "target_volatility": "SQRT_OF_SUM_OF_PREVIOUS_24_HOURLY_SQUARED_LOG_RETURNS_AVAILABLE_AT_SIGNAL_CLOSE",
+    "target_volatility_source": "PERSISTENCE_BASELINE_USED_BY_THE_EXISTING_TTM_R2_RISK_RESEARCH_IMPLEMENTATION",
+    "position_size_formula": "POSITION_FRACTION=BASE_ALLOCATION*MIN(1.0,TARGET_VOLATILITY_24H/PREDICTED_VOLATILITY_24H)",
+    "maximum_allocation_fraction_nav": 1,
+    "minimum_allocation_fraction_nav": 0,
+    "position_fee_treatment": "ALLOCATED_NOTIONAL_INCLUDES_ENTRY_SIDE_FEE; QUANTITY=EQUITY*POSITION_FRACTION/(ENTRY_PRICE*(1+ENTRY_FEE_RATE))",
+    "invalid_or_missing_forecast": "FAIL_CLOSED; SKIP_ENTRY; NEVER_FALL_BACK_TO_FIXED_SIZE",
+    "invalid_or_zero_target_volatility": "FAIL_CLOSED; SKIP_ENTRY",
+    "sizing_multiplier_cap": 1,
+    "leverage": 1,
+    "no_pyramiding": true,
+    "stop_loss": {
+      "multiple": 2,
+      "unit": "TTM_PREDICTED_24H_LOG_RETURN_STANDARD_DEVIATION",
+      "formula": "STOP_PRICE=ENTRY_PRICE*EXP(-2*PREDICTED_VOLATILITY_24H)",
+      "calculation_time": "SIGNAL_BAR_CLOSE; FIXED_FOR_THE_POSITION_EPISODE",
+      "execution": "GAP_THROUGH_FILL_AT_BAR_OPEN; INTRABAR_TOUCH_FILL_AT_STOP_PRICE"
+    },
+    "take_profit": {
+      "multiple": 4,
+      "unit": "WILDER_ATR14_AT_SIGNAL_BAR",
+      "formula": "TARGET_PRICE=ENTRY_PRICE+4*SIGNAL_BAR_ATR14",
+      "execution": "GAP_THROUGH_FILL_AT_BAR_OPEN; INTRABAR_TOUCH_FILL_AT_TARGET_PRICE"
+    },
+    "barrier_priority": "IF_STOP_AND_TARGET_BOTH_TOUCHED_IN_ONE_OHLC_BAR_STOP_FIRST",
+    "component_exit_priority": "STOP_OR_TARGET_BEFORE_DONCHIAN_10_CLOSE_SIGNAL",
+    "one_position_only": true
+  },
+  "paired_baseline": {
+    "name": "M10_FIXED_RISK_BASELINE",
+    "base_allocation_fraction_nav": 1,
+    "position_sizing": "100_PERCENT_NAV_FULLY_FUNDED_SPOT_POSITION",
+    "stop_loss": "ENTRY_PRICE_MINUS_2*SIGNAL_BAR_ATR14",
+    "take_profit": "ENTRY_PRICE_PLUS_4*SIGNAL_BAR_ATR14",
+    "same_entries_and_channel_exit_logic": true,
+    "purpose": "MEASURE_M13_DYNAMIC_RISK_EFFECT_VERSUS_EXACT_M10_STATIC_RISK_GEOMETRY; DYNAMIC_STOP_MAY_CHANGE_EXIT_TIME_AND_TRADE_COUNT"
+  },
+  "walk_forward": {
+    "method": "FIXED_RULE_CHRONOLOGICAL_WALK_FORWARD",
+    "initial_warmup_fraction": 0.2,
+    "out_of_sample_fraction": 0.8,
+    "fold_count": 4,
+    "fold_layout": "FOUR_EQUAL_SIZED_NON_OVERLAPPING_CHRONOLOGICAL_FOLDS_AFTER_INITIAL_20_PERCENT_WARMUP",
+    "fold_position_policy": "START_EACH_FOLD_FLAT; NO_POSITION_CARRIED_ACROSS_FOLDS",
+    "fold_equity_policy": "ENDING_EQUITY_COMPOUNDS_INTO_THE_NEXT_FOLD",
+    "trade_attribution": "TRADE_ASSIGNED_TO_FOLD_CONTAINING_ITS_ENTRY",
+    "parameter_fitting": "NONE",
+    "parameter_search": "PROHIBITED",
+    "calibration_or_threshold_tuning": "PROHIBITED"
+  },
+  "execution_costs": {
+    "model": "FIXED_ROUND_TRIP_COST_APPLIED_AS_EQUAL_ENTRY_AND_EXIT_AD_VALOREM_CHARGES",
+    "scenarios_round_trip_bps": [
+      50,
+      90
+    ],
+    "per_side_bps": [
+      25,
+      45
+    ],
+    "cost_is_inclusive": true,
+    "additional_fees_or_slippage": "NONE; ALREADY_INCLUDED_IN_TOTAL_SCENARIO",
+    "funding": "NOT_APPLICABLE_SPOT"
+  },
+  "metrics": {
+    "net_profit_factor": "SUM_OF_POSITIVE_NET_TRADE_PNL_DIVIDED_BY_ABSOLUTE_SUM_OF_NEGATIVE_NET_TRADE_PNL; NULL_WHEN_NO_NET_LOSSES",
+    "trades": "COMPLETED_OUT_OF_SAMPLE_TRADE_EPISODES; FOLD_END_LIQUIDATIONS_COUNT_AS_COMPLETED",
+    "max_drawdown": "PEAK_TO_TROUGH_PERCENTAGE_ON_MARK_TO_MARKET_TOTAL_NAV_INCLUDING_CASH_AND_OPEN_POSITION_AND_ENTRY_EXIT_COSTS",
+    "stable_fold_definition": "FOLD_HAS_AT_LEAST_20_COMPLETED_TRADES_AND_POSITIVE_NET_PNL_AND_NET_PF_GREATER_THAN_1",
+    "stable_folds_role": "DIAGNOSTIC_ONLY_NOT_AN_ADDITIONAL_OWNER_ACCEPTANCE_GATE",
+    "dynamic_vs_baseline_drawdown": "COMPARE_M13_DYNAMIC_TREATMENT_MAXDD_TO_M10_FIXED_RISK_BASELINE_MAXDD_WITHIN_THE_SAME_COST_SCENARIO"
+  },
+  "economic_gates": {
+    "apply_separately_to_each_cost_scenario": true,
+    "net_profit_factor_minimum": 1.1,
+    "trades_minimum": 100,
+    "max_drawdown_percent_maximum": 15,
+    "pass_policy": "ALL_THREE_GATES_MUST_PASS_IN_BOTH_50_AND_90_BPS_SCENARIOS",
+    "insufficient_or_undefined_metric": "FAIL_CLOSED"
+  },
+  "scope_and_safety": {
+    "dry_run_only": true,
+    "new_capture": false,
+    "paid_services_or_data": false,
+    "network_market_data_fetch_during_evaluation": false,
+    "public_frozen_model_checkpoint_download": true,
+    "private_api_calls": 0,
+    "paper_orders": 0,
+    "real_order_attempts": 0,
+    "holdout_access": false,
+    "posthack_access": false,
+    "Champion": null,
+    "order_permission": false,
+    "trading_authorization": "NO-GO",
+    "main_branch_modification": false
+  }
+}
