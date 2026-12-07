@@ -206,9 +206,7 @@ def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
     return rows, errors
 
 
-def _write_symbol_csv(
-    csv_path: Path, rows: list[dict[str, Any]]
-) -> None:
+def _write_symbol_csv(csv_path: Path, rows: list[dict[str, Any]]) -> None:
     with csv_path.open("x", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(
             stream, fieldnames=("date", "open", "high", "low", "close", "volume")
@@ -253,7 +251,9 @@ def _symbol_manifest(
         else 0
     )
     last_timestamp = int(rows[-1]["timestamp"]) if rows else None
-    last_close_timestamp = last_timestamp + DAY_SECONDS if last_timestamp is not None else None
+    last_close_timestamp = (
+        last_timestamp + DAY_SECONDS if last_timestamp is not None else None
+    )
     return {
         "schema_version": SCHEMA_VERSION,
         "provider": "Nobitex public UDF history API",

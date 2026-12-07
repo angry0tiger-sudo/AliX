@@ -72,7 +72,9 @@ def apply_round_trip_cost(gross_return: float, cost_bps: int) -> float:
     return max(-1.0, gross_return - cost_bps / 10_000.0)
 
 
-def _validate_holding_bar(bar: Mapping[str, float]) -> tuple[float, float, float, float]:
+def _validate_holding_bar(
+    bar: Mapping[str, float],
+) -> tuple[float, float, float, float]:
     opened = float(bar["open"])
     high = float(bar["high"])
     low = float(bar["low"])
@@ -149,9 +151,7 @@ def calculate_metrics(
     }
 
 
-def _read_asset_source(
-    data_dir: Path, symbol: str
-) -> tuple[dict[str, Any], Path, str]:
+def _read_asset_source(data_dir: Path, symbol: str) -> tuple[dict[str, Any], Path, str]:
     stem = f"{symbol.lower()}_1d"
     csv_path = data_dir / f"{stem}.csv"
     manifest_path = data_dir / f"{stem}.manifest.json"
@@ -171,9 +171,15 @@ def _read_asset_source(
         or manifest.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
     ):
         raise ValueError(f"m14_asset_scope_mismatch:{symbol}")
-    if manifest.get("holdout_access") is not False or manifest.get("posthack_access") is not False:
+    if (
+        manifest.get("holdout_access") is not False
+        or manifest.get("posthack_access") is not False
+    ):
         raise ValueError(f"m14_asset_safety_manifest_invalid:{symbol}")
-    if manifest.get("private_api_calls") != 0 or manifest.get("real_order_attempts") != 0:
+    if (
+        manifest.get("private_api_calls") != 0
+        or manifest.get("real_order_attempts") != 0
+    ):
         raise ValueError(f"m14_asset_safety_counts_invalid:{symbol}")
     return manifest, csv_path, digest
 
@@ -212,7 +218,10 @@ def _validate_asset_coverage(
     )
     row_count = len(frame)
     history_days = int((int(timestamps[-1]) - int(timestamps[0])) // DAY_SECONDS + 1)
-    if manifest.get("row_count") != row_count or manifest.get("history_days") != history_days:
+    if (
+        manifest.get("row_count") != row_count
+        or manifest.get("history_days") != history_days
+    ):
         raise ValueError(f"m14_asset_manifest_coverage_mismatch:{symbol}")
     if manifest.get("missing_daily_intervals") != missing:
         raise ValueError(f"m14_asset_manifest_gap_count_mismatch:{symbol}")
@@ -284,7 +293,10 @@ def _empty_asset_panel(
 ) -> AssetPanel:
     if manifest.get("row_count") != 0 or manifest.get("history_days") != 0:
         raise ValueError(f"m14_empty_asset_manifest_mismatch:{symbol}")
-    if manifest.get("start_timestamp") is not None or manifest.get("end_timestamp") is not None:
+    if (
+        manifest.get("start_timestamp") is not None
+        or manifest.get("end_timestamp") is not None
+    ):
         raise ValueError(f"m14_empty_asset_bounds_mismatch:{symbol}")
     return AssetPanel(
         symbol=symbol,
@@ -456,9 +468,7 @@ def _evaluate_cost(
     *, cost_bps: int, cohorts: list[dict[str, Any]], fold_count: int = 4
 ) -> dict[str, Any]:
     cohort_rows = _net_cohort_rows(cohorts, cost_bps)
-    trade_returns = [
-        value for row in cohort_rows for value in row["net_trade_returns"]
-    ]
+    trade_returns = [value for row in cohort_rows for value in row["net_trade_returns"]]
     portfolio_returns = [float(row["portfolio_return"]) for row in cohort_rows]
     overall = calculate_metrics(trade_returns, portfolio_returns)
     return {
@@ -524,9 +534,7 @@ def _load_verified_market_data(
     )
 
 
-def _history_report(
-    data_dir: Path, panels: Mapping[str, AssetPanel]
-) -> dict[str, Any]:
+def _history_report(data_dir: Path, panels: Mapping[str, AssetPanel]) -> dict[str, Any]:
     report: dict[str, Any] = {}
     for symbol, panel in panels.items():
         manifest = json.loads(
@@ -702,10 +710,7 @@ def _predict_top_two(
     x_predict = np.asarray(features, dtype=float)
     model.fit(x_train, y_train)
     predictions = model.predict(x_predict)
-    scores = {
-        symbol: float(predictions[index])
-        for index, symbol in enumerate(SYMBOLS)
-    }
+    scores = {symbol: float(predictions[index]) for index, symbol in enumerate(SYMBOLS)}
     return select_top_two(scores), None
 
 
@@ -746,9 +751,7 @@ def _benchmark_forward_return(
     timestamps: np.ndarray, closes: np.ndarray, decision_time: int
 ) -> float | None:
     current = _btc_close_at_or_before(timestamps, closes, decision_time)
-    future = _btc_close_at_or_before(
-        timestamps, closes, decision_time + WEEK_SECONDS
-    )
+    future = _btc_close_at_or_before(timestamps, closes, decision_time + WEEK_SECONDS)
     if current is None or future is None:
         return None
     return future / current - 1.0
@@ -762,9 +765,7 @@ def _run_walk_forward(
     first_common: int,
     prereg: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], dict[str, int], list[float], list[int]]:
-    panel_training: list[
-        tuple[int, str, tuple[float, float, float], float, int]
-    ] = []
+    panel_training: list[tuple[int, str, tuple[float, float, float], float, int]] = []
     for symbol, panel in panels.items():
         panel_training.extend(
             (stamp, symbol, features, target, label_end)
@@ -774,12 +775,12 @@ def _run_walk_forward(
     oos_start = first_common + 365 * DAY_SECONDS
     decisions = [
         stamp
-        for stamp in sorted(set.intersection(*(set(panel.features) for panel in panels.values())))
+        for stamp in sorted(
+            set.intersection(*(set(panel.features) for panel in panels.values()))
+        )
         if stamp >= oos_start and (stamp - first_common) % WEEK_SECONDS == 0
     ]
-    model = Pipeline(
-        steps=[("scale", StandardScaler()), ("ridge", Ridge(alpha=1.0))]
-    )
+    model = Pipeline(steps=[("scale", StandardScaler()), ("ridge", Ridge(alpha=1.0))])
     cohorts: list[dict[str, Any]] = []
     skipped = {
         "missing_features": 0,
@@ -868,13 +869,14 @@ def run_evaluation(
         prereg=prereg,
     )
     cost_results = {
-        str(cost): _evaluate_cost(cost_bps=cost, cohorts=cohorts)
-        for cost in (50, 90)
+        str(cost): _evaluate_cost(cost_bps=cost, cohorts=cohorts) for cost in (50, 90)
     }
     both_pass = all(
         all(result["gate_results"].values()) for result in cost_results.values()
     )
-    verdict = "PASS_RESEARCH_ONLY" if both_pass else ("NO_GO" if cohorts else "BLOCKED_DATA")
+    verdict = (
+        "PASS_RESEARCH_ONLY" if both_pass else ("NO_GO" if cohorts else "BLOCKED_DATA")
+    )
     oos_start = first_common + 365 * DAY_SECONDS
     report = {
         "schema_version": "alix.m14.cross-sectional-momentum-report.v1",
