@@ -1,12 +1,9 @@
 name: M14 Daily Nobitex Altcoin Acquisition
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - research/nobitex-hf-strategy
     paths:
-      - docs/research/M14_DAILY_ACQUISITION_TRIGGER.txt
+      - 'TRIGGER_M14'
 
 permissions:
   contents: read
