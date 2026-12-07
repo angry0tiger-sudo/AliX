@@ -153,12 +153,12 @@ def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
     while cursor <= END_TIMESTAMP:
         chunk_end = min(cursor + chunk_seconds, END_TIMESTAMP)
         request_from = max(START_TIMESTAMP - DAY_SECONDS, cursor - 2 * DAY_SECONDS)
-        request_to = min(END_TIMESTAMP + DAY_SECONDS, chunk_end + 2 * DAY_SECONDS)
+        request_to = min(END_TIMESTAMP, chunk_end + 2 * DAY_SECONDS)
         params = {
             "symbol": symbol,
             "resolution": "D",
             "from": str(request_from),
-            "to": str(request_to + 1),
+            "to": str(request_to),
         }
         try:
             batch = parse_daily_payload(request_public_json(params))

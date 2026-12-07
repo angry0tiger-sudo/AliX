@@ -426,6 +426,25 @@ def run_evaluation(
     ):
         raise ValueError("m14_barrier_config_mismatch")
 
+    aggregate_path = data_dir / "m14_data_manifest.json"
+    aggregate_hash_path = data_dir / "m14_data_manifest.json.sha256"
+    if not aggregate_path.is_file() or not aggregate_hash_path.is_file():
+        raise ValueError("m14_aggregate_manifest_or_checksum_missing")
+    aggregate_digest = sha256_file(aggregate_path)
+    expected_aggregate_digest = aggregate_hash_path.read_text(encoding="utf-8").split()[0]
+    if aggregate_digest != expected_aggregate_digest:
+        raise ValueError("m14_aggregate_manifest_sha256_mismatch")
+    aggregate_manifest = json.loads(aggregate_path.read_text(encoding="utf-8"))
+    if (
+        set(aggregate_manifest.get("symbols", {})) != set(SYMBOLS)
+        or aggregate_manifest.get("provider") != "Nobitex public UDF history API"
+        or aggregate_manifest.get("data_scope") != "PRE_HACK_ONLY"
+        or aggregate_manifest.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
+        or aggregate_manifest.get("new_btc_capture") is not False
+        or aggregate_manifest.get("holdout_access") is not False
+        or aggregate_manifest.get("posthack_access") is not False
+    ):
+        raise ValueError("m14_aggregate_manifest_scope_invalid")
     panels = {symbol: _load_asset(data_dir, symbol, prereg) for symbol in SYMBOLS}
     btc_timestamps, btc_closes, btc_digest = _load_btc_benchmark(btc_csv)
     common_features = set.intersection(
@@ -447,6 +466,13 @@ def run_evaluation(
                 int(panel.frame.iloc[-1]["timestamp"]) if panel.row_count else None
             ),
             "csv_sha256": panel.csv_sha256,
+            "request_errors": (
+                json.loads(
+                    (data_dir / f"{symbol.lower()}_1d.manifest.json").read_text(
+                        encoding="utf-8"
+                    )
+                ).get("request_errors", [])
+            ),
         }
         for symbol, panel in panels.items()
     }
@@ -478,6 +504,26 @@ def run_evaluation(
             "data_provider": "Nobitex public UDF history API only",
             "data_scope": "PRE_HACK_ONLY",
             "history_by_symbol": history_report,
+            "data_manifest_sha256": aggregate_digest,
+            "capture_status": aggregate_manifest.get("capture_status"),
+            "model": {
+                "estimator": "StandardScaler + Ridge",
+                "alpha": 1.0,
+                "features": list(FEATURE_COLUMNS),
+                "target": "open[t+8] / open[t+1] - 1",
+                "fit_scope": "five altcoins only; BTC excluded",
+            },
+            "portfolio": {
+                "selection": "top two of five; Long-only; equal weight",
+                "rebalance_days": 7,
+                "stop_loss": 0.10,
+                "take_profit": 0.20,
+                "benchmark_symbol": "BTCUSDT",
+                "benchmark_sha256": btc_digest,
+                "benchmark_role": "benchmark only; never ranked or held",
+                "btc_mean_forward_7d_return": None,
+                "btc_benchmark_observations": 0,
+            },
             "common_feature_start_timestamp": None,
             "oos_start_timestamp": None,
             "oos_decision_count": 0,
@@ -508,7 +554,7 @@ def run_evaluation(
         }
         report_path = output_dir / "m14_cross_sectional_report.json"
         report_path.write_text(
-            json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\\n",
+            json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
             encoding="utf-8",
         )
         return report
@@ -635,6 +681,8 @@ def run_evaluation(
         "data_provider": "Nobitex public UDF history API only",
         "data_scope": "PRE_HACK_ONLY",
         "history_by_symbol": history_report,
+        "data_manifest_sha256": aggregate_digest,
+        "capture_status": aggregate_manifest.get("capture_status"),
         "common_feature_start_timestamp": first_common,
         "oos_start_timestamp": oos_start,
         "oos_decision_count": len(decision_timestamps),
