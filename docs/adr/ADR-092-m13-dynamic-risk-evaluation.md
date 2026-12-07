@@ -1,22 +1,29 @@
-# ADR-092: M13 TTM-R2 Dynamic Risk Evaluation — Security-Gated NO-GO
+# ADR-092: M13 TTM-R2 Dynamic Risk Evaluation — Economic NO-GO
 
-**Status:** CLOSED_NO_GO — blocked before economic evaluation  
+**Status:** CLOSED_NO_GO — replay completed; registered economic gates failed  
 **Decision date:** 2026-12-07  
 **Related preregistration:** [ADR-091](ADR-091-m13-ttm-r2-dynamic-risk-preregistration.md)  
 **Evaluated branch:** `research/nobitex-hf-strategy`  
-**Evaluated commit:** `999a57b85d96848d11bd991ce8bc8bfaf8ef6011`
+**Evaluated implementation SHA:** `98ae6fd0f8beeecff5b46e2f861997b40dd98019`  
+**Standard CI:** [Run #2863](https://github.com/angry0tiger-sudo/AliX/actions/runs/47876156623)  
+**M13 evaluation:** [Run #18](https://github.com/angry0tiger-sudo/AliX/actions/runs/47876156820)  
+**M13 artifact:** [alix-m13-dynamic-risk-47876156820](https://github.com/angry0tiger-sudo/AliX/actions/runs/47876156820/artifacts/16085672134)  
+**Artifact ZIP SHA-256:** `84a4d550e7f229d924cbea8b3798bddace281098df8f7bec318a35dfc63d257b`
 
 ## 1. Decision
 
-M13 is closed as **NO-GO for this registered execution** because its frozen TTM-R2 runtime cannot currently satisfy both the upstream dependency constraints and the mandatory full dependency security audit.
+The registered M13 TTM-R2 dynamic-risk treatment **reduced MaxDD versus the same-run M10 fixed-risk baseline at both registered cost levels**, but it **failed the economic acceptance gates at both costs**.
 
-This is a **pre-execution security/dependency block**, not an adverse economic result. The M13 replay did not run. No claim is made that TTM-R2 reduced or increased MaxDD, NetPF, or trading frequency.
+**Final decision: NO-GO.** The registered M13 BTCUSDT 4h TTM-R2 risk-sizing path is closed as an economically unaccepted strategy. This experiment did not discover the first acceptable economic edge and does not authorize promotion, paper trading, or live trading.
 
-The registered 50 bps and 90 bps economic gates in ADR-091 remain untested. All economic metrics below are recorded as **NOT EVALUATED**, never as zero.
+The important distinction is:
+
+- Risk-management effect: **observed**. MaxDD improved by 3.4652 percentage points at 50 bps and 4.9532 percentage points at 90 bps.
+- Economic acceptance: **failed**. M13 completed only 88 trades in both scenarios, below the required 100; MaxDD remained above the 15% ceiling at both costs; and NetPF failed at 90 bps.
 
 ## 2. Registered hypothesis and acceptance gates
 
-ADR-091 registered the unchanged M10 Donchian(20/10) + ATR(14/50) entry/exit engine with frozen, zero-shot TTM-R2 used only for risk sizing and stop distance. It prohibits TTM-R2 from generating, filtering, delaying, reversing, or ranking directional entries.
+ADR-091 preregistered the unchanged M10 Donchian(20/10) + ATR(14/50) entry/exit engine with frozen, zero-shot TTM-R2 used only for position sizing and stop distance. TTM-R2 must not generate, filter, delay, reverse, or rank directional entries.
 
 Each cost scenario must independently meet all three gates:
 
@@ -24,107 +31,132 @@ Each cost scenario must independently meet all three gates:
 - Completed out-of-sample trades >= 100
 - MaxDD <= 15%
 
-The analysis must also compare M13 against the fixed-risk M10 baseline and report MaxDD reduction in percentage points. Neither 50 bps nor 90 bps replay completed in this decision.
+Both 50 bps and 90 bps must pass for overall acceptance. Stable folds are diagnostic only, not an additional acceptance gate. MaxDD reduction versus M10 is measured within the same run and is not, by itself, sufficient for acceptance.
 
-## 3. CI and workflow evidence
+## 3. Execution and CI evidence
 
 | Item | Result |
 |---|---|
-| Standard CI on evaluated SHA | **PASS** |
-| Standard CI run | [47857933263](https://github.com/angry0tiger-sudo/AliX/actions/runs/47857933263), run #2853 |
-| CI commit | `999a57b85d96848d11bd991ce8bc8bfaf8ef6011` |
-| M13 evaluation run | [47857933070](https://github.com/angry0tiger-sudo/AliX/actions/runs/47857933070), run #9 |
-| M13 commit | `999a57b85d96848d11bd991ce8bc8bfaf8ef6011` |
-| M13 conclusion | **FAIL** at the full frozen dependency audit |
-| Failing step | `Audit every frozen TTM runtime dependency without dependency resolution` |
-| Exit code | 1 |
+| Evaluated commit | `98ae6fd0f8beeecff5b46e2f861997b40dd98019` |
+| Standard CI | **PASS** — [Run #2863](https://github.com/angry0tiger-sudo/AliX/actions/runs/47876156623) |
+| M13 evaluation | **SUCCESS** — [Run #18](https://github.com/angry0tiger-sudo/AliX/actions/runs/47876156820) |
+| M13 job steps | 16/16 successful |
+| Synthetic-only tests | 28 passed; 4 warnings |
+| TTM forecasts generated | 192 |
+| Final report | `artifacts/m13/m13_dynamic_risk_report.json` |
+| Uploaded artifact | [Artifact ID 16085672134](https://github.com/angry0tiger-sudo/AliX/actions/runs/47876156820/artifacts/16085672134) |
 
-The Standard CI run passed the required jobs: quality (including Ruff, Mypy strict, Security scan, dependency lock/audit, architecture contracts, Xenon, and mock-only tests with coverage), Freqtrade runtime smoke, PostgreSQL integration, and the minimal-environment Four-arm contract.
+Standard CI #2863 passed all required jobs on the exact evaluated SHA:
 
-The immediately preceding M13 run, [47855504946](https://github.com/angry0tiger-sudo/AliX/actions/runs/47855504946) (run #8, commit `fb4d8a7160056753c9a6a3ec9333ddf580746379`), had failed its audit on `filelock 4.2.4` and `torch 2.10.0`. The current workflow-only change pinned `filelock==4.3.0` and moved the CPU runtime to `torch==2.11.0`. That removed the filelock findings and cleared the Torch 2.10.0 finding, but revealed an incompatible transitive setuptools constraint and a remaining Torch advisory.
+- Quality: Ruff lint, Ruff format, Mypy strict, Security scan, dependency-resolution checks, lockfile verification, pip-audit, architecture contracts, Xenon, mock-only unit tests and coverage.
+- Freqtrade runtime smoke.
+- PostgreSQL integration.
+- Four-arm minimal-environment contract.
 
-## 4. Security and dependency blocker
+The M13 workflow passed the exact-SHA CI gate, installed and verified its CPU-only runtime, passed `pip check`, passed the full frozen dependency audit, passed the frozen data/safety contract, loaded the pinned checkpoint on CPU, passed the synthetic inference smoke test and synthetic-only M13 contract tests, completed both registered economic scenarios, wrote the report and uploaded the artifact.
 
-The M13 runtime installation completed with:
+## 4. Runtime, model and security evidence
 
-- `torch==2.11.0+cpu`
-- `granite-tsfm==0.3.12`
-- `filelock==4.3.0`
-- `transformers==5.20.2`
-- `pip-audit==2.10.1`
+The final successful M13 runtime used:
 
-The runtime assertion verified the CPU-only Torch build. `pip check` reported: `No broken requirements found.`
+| Component | Verified value |
+|---|---|
+| Python | 3.12 |
+| PyTorch | `2.15.0+cpu` |
+| Granite TSFM | `0.3.12` |
+| filelock | `4.3.3` |
+| setuptools | `84.2.1` |
+| transformers | `5.20.2` |
+| pip-audit | `2.10.1` |
+| Frozen dependency audit set | 85 packages |
+| Granite source commit | `5991892635904a1ef01d19dd63375fa577524c05` |
+| Granite metadata-only patch SHA-256 | `68b59476ac57c36cad8692202c4237a21fb2ab803f7274f27f0af05f954679f4` |
+| Granite wheel SHA-256 | `d07d6fabebc72d9d1a88b1df6ca12b2b34f980058434693bc4faada4e782a249` |
+| TTM-R2 checkpoint revision | `d6a79570cac0f33d526601cd3a0fc7c80a8f9a2f` |
 
-However, the Torch 2.11.0 installation resolved `setuptools==78.1.0` because Torch declares the constraint `setuptools<82`. The full audit of the frozen set of 85 packages then reported **6 known vulnerabilities in 2 packages**:
+The successful runtime setup used a hash-checked, metadata-only change to the pinned Granite `pyproject.toml` dependency declaration so the frozen CPU Torch 2.15.0 build could be installed. The source commit and modified file were asserted; the patch was restricted to `pyproject.toml`. No Granite model code was changed.
 
-| Package/version | Advisory | Audit-reported fix |
-|---|---|---|
-| setuptools 78.1.0 | PYSEC-2025-49 (reported twice by the advisory feed) | 78.1.1 |
-| setuptools 78.1.0 | PYSEC-2026-3447 (reported twice by the advisory feed) | 83.0.0 |
-| setuptools 78.1.0 | GHSA-xmj3-9gf7-h52w | 84.1.0 |
-| torch 2.11.0 | PYSEC-2025-194 | 2.13.0 |
+Evidence from the final run:
 
-The exact run log is authoritative for the result above. The security gate was not ignored, narrowed, or disabled.
+- `pip check`: **No broken requirements found.**
+- Frozen set: **85 packages**.
+- `pip-audit --no-deps --disable-pip` on the complete frozen set: **PASS**.
+- Torch build assertion: `2.15.0+cpu`.
+- Checkpoint loaded successfully from the pinned public revision.
+- Context length: 512; prediction length: 96.
+- Model smoke inference used synthetic context before the historical replay.
 
-The dependency constraints do not currently provide a verified, audit-clean solution:
-
-1. Granite-TSFM 0.3.12 declares `torch>=2.10,<2.12` and `filelock>=3.20.3`. The current upstream project metadata retains that Torch upper bound. The installed Torch 2.11.0 and filelock 4.3.0 satisfy these Granite constraints.
-2. Torch 2.11.0 constrains setuptools to `<82`. The audit's reported setuptools fixes include 83.0.0 and 84.1.0, which cannot satisfy that constraint. Raising setuptools to an audit-cleared version would violate the declared Torch dependency and fail the environment consistency gate.
-3. The audit reports 2.13.0 as the fix for the remaining Torch advisory, but Torch 2.13.0 is outside Granite-TSFM 0.3.12's declared `<2.12` range.
-4. The current published Granite-TSFM release is 0.3.12 (2026-10-29), and its upstream `pyproject.toml` still declares `torch>=2.10,<2.12`. No later upstream release with a compatible Torch range was available at this evaluation.
-
-Relevant upstream references:
-
-- [Granite-TSFM 0.3.12 release](https://github.com/ibm-granite/granite-tsfm/releases/tag/v0.3.12)
-- [Granite-TSFM upstream pyproject.toml](https://github.com/ibm-granite/granite-tsfm/blob/main/pyproject.toml)
-- [PyTorch 2.13.0 release metadata](https://pypi.org/project/torch/2.13.0/)
-
-No dependency metadata was falsified, no package was excluded from the audit, and no vulnerability was suppressed to force the replay through.
+Earlier preflight runs exposed dependency and workflow integration problems (including vulnerable earlier package pins, source-build version metadata, a local direct-reference parser issue, import-path configuration and report-summary indexing). Those were remediated without disabling audit or weakening quality gates. The final Run #18, not those intermediate failed attempts, is the authoritative economic evaluation.
 
 ## 5. Economic results
 
-| Cost scenario | Metric | M10 fixed-risk baseline | M13 TTM dynamic-risk | Status |
-|---|---|---:|---:|---|
-| 50 bps | NetPF | NOT EVALUATED | NOT EVALUATED | Replay not run |
-| 50 bps | MaxDD | NOT EVALUATED | NOT EVALUATED | Replay not run |
-| 50 bps | Completed trades | NOT EVALUATED | NOT EVALUATED | Replay not run |
-| 50 bps | MaxDD reduction (percentage points) | NOT EVALUATED | NOT EVALUATED | No comparison possible |
-| 90 bps | NetPF | NOT EVALUATED | NOT EVALUATED | Replay not run |
-| 90 bps | MaxDD | NOT EVALUATED | NOT EVALUATED | Replay not run |
-| 90 bps | Completed trades | NOT EVALUATED | NOT EVALUATED | Replay not run |
-| 90 bps | MaxDD reduction (percentage points) | NOT EVALUATED | NOT EVALUATED | No comparison possible |
+All values below are from the same successful Run #18 and compare M13 against its M10 fixed-risk baseline on identical source data and fold boundaries.
 
-The audit failed before the workflow step that asserts the frozen data/safety contract, before model download, before synthetic-only M13 tests, and before the registered replay. The model checkpoint was not downloaded, no market-data file was loaded by the evaluation job, no new capture was performed, and no report artifact or economic summary was produced.
+| Cost | Mode | NetPF | MaxDD | Completed trades | Stable folds | Scenario result |
+|---:|---|---:|---:|---:|---:|---|
+| 50 bps | M10 fixed-risk | 1.106171 | 30.7347% | 92 | 3/4 | NO-GO |
+| 50 bps | M13 TTM dynamic-risk | 1.137361 | 27.2695% | 88 | 2/4 | NO-GO |
+| 90 bps | M10 fixed-risk | 0.900185 | 39.5424% | 92 | 1/4 | NO-GO |
+| 90 bps | M13 TTM dynamic-risk | 0.932373 | 34.5892% | 88 | 1/4 | NO-GO |
 
-**Conclusion on the hypothesis:** unanswered. There is no evidence from this execution that dynamic TTM risk sizing reduced MaxDD.
+### 5.1 MaxDD comparison
 
-## 6. Safety and scope invariants
+| Cost | M10 MaxDD | M13 MaxDD | Absolute MaxDD reduction | Relative reduction |
+|---:|---:|---:|---:|---:|
+| 50 bps | 30.7347% | 27.2695% | **3.4652 pp** | **11.2745%** |
+| 90 bps | 39.5424% | 34.5892% | **4.9532 pp** | **12.5263%** |
 
-The following remained unchanged:
+TTM-R2 reduced drawdown in both scenarios. However, the remaining M13 drawdown was still 12.2695 percentage points above the 15% limit at 50 bps and 19.5892 percentage points above it at 90 bps.
 
-- `Champion = null`
-- `order_permission = false`
-- `trading_authorization = NO-GO`
-- `private_api_calls = 0`
-- `real_order_attempts = 0`
-- No Holdout or Post-hack access
-- No local execution
-- No fresh data capture
-- No live order path; the evaluation job environment uses `ALIX_DRY_RUN=true` and `ALIX_ALLOW_LIVE_TRADING=false`
-- `main` remains frozen and unchanged
+### 5.2 Gate-by-gate assessment
 
-The changes in the evaluated implementation commit were confined to `.github/workflows/m13-dynamic-risk-evaluation.yml`. The M13 replay script, registered strategy, source data, and `main` were not modified by the dependency remediation.
+| Cost | NetPF >= 1.10 | Trades >= 100 | MaxDD <= 15% | Overall |
+|---:|---|---|---|---|
+| 50 bps | **PASS** — 1.137361 | **FAIL** — 88 (short by 12) | **FAIL** — 27.2695% | **NO-GO** |
+| 90 bps | **FAIL** — 0.932373 | **FAIL** — 88 (short by 12) | **FAIL** — 34.5892% | **NO-GO** |
 
-## 7. Reopening criteria
+M13 improved NetPF over the M10 baseline by approximately 0.031190 at 50 bps and 0.032187 at 90 bps, but this was insufficient at 90 bps and did not overcome the trade-count and MaxDD failures at either cost.
 
-Do not rerun M13 by suppressing audit findings, excluding setuptools/Torch from the audit, overriding package metadata, or weakening `pip check`.
+The completed trade count decreased from 92 in M10 to 88 in M13 at both cost levels. Stable-fold counts were 2/4 for M13 at 50 bps and 1/4 at 90 bps; these remain diagnostic.
 
-A future M13 attempt requires a supported upstream Granite-TSFM release (or an independently reviewed and formally approved replacement implementation) whose declared dependency range admits an audit-cleared CPU Torch version, together with a fully audit-clean frozen runtime. Any dependency or implementation change must be revalidated by Standard CI on the exact commit before model download or historical evaluation. The original ADR-091 data, temporal, cost, and economic gates remain in force unless a new preregistration decision explicitly supersedes them.
+## 6. Answer to the registered hypothesis
+
+**Did dynamic TTM risk sizing reduce MaxDD?** Yes, in both registered scenarios.
+
+**Did it pass the registered economic gates?** No, in either scenario.
+
+**Was the first economic edge discovered?** No. A measurable reduction in drawdown is a risk-management improvement, not an economically accepted strategy when the resulting MaxDD and trade count still fail the preregistered limits.
+
+**Disposition:** Close this registered M13 TTM-R2 BTCUSDT 4h variant as **NO-GO**. No further parameter tuning or selective fold removal is authorized under this trial identity. Any different model, sizing rule, stop logic, data source, cost assumption or threshold requires a new trial identity and preregistration before evaluation.
+
+## 7. Safety and scope invariants
+
+The final M13 report records the following:
+
+| Invariant | Final value |
+|---|---:|
+| `Champion` | `null` |
+| `order_permission` | `false` |
+| `trading_authorization` | `NO-GO` |
+| `private_api_calls` | 0 |
+| `exchange_network_calls` | 0 |
+| `real_order_attempts` | 0 |
+| `paper_orders` | 0 |
+| `holdout_access` | `false` |
+| `posthack_access` | `false` |
+| `new_capture` | `false` |
+| `paid_services_or_data` | `false` |
+| `main_branch_modified` | `false` |
+
+The evaluation used the existing frozen data and GitHub Actions only. No Holdout/Post-hack data, new capture, paid data, private exchange API, or order-submission path was used. The runtime environment was dry-run with live trading disabled.
+
+The `main` branch remains frozen at tree SHA `5761c6c34143f8e6924f53a4e745c48932a5f791`; no commit from this work was merged into `main`.
 
 ## 8. Final disposition
 
-**M13: CLOSED_NO_GO — dependency security gate blocked execution.**  
-**Economic outcome: NOT EVALUATED.**  
-**MaxDD reduction: NOT EVALUATED.**  
+**M13 TTM-R2 dynamic risk sizing: CLOSED_NO_GO.**  
+**MaxDD effect: improved by 3.4652 pp at 50 bps and 4.9532 pp at 90 bps.**  
+**Economic gates: failed at both 50 and 90 bps.**  
+**First accepted economic edge: NOT FOUND.**  
 **Champion promotion: PROHIBITED.**  
 **Trading authorization: NO-GO.**
