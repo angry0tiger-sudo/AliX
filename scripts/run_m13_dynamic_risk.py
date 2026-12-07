@@ -555,7 +555,10 @@ def _mark_trade_equity_curve(
             )
         else:
             marked_equity = (
-                cash_after_entry + quantity * float(arrays.close[mark_index])
+                cash_after_entry
+                + quantity
+                * float(arrays.close[mark_index])
+                * (1.0 - half_side_cost)
             )
         if not np.isfinite(marked_equity) or marked_equity <= 0.0:
             raise RuntimeError("m13_mark_to_market_equity_invalid")

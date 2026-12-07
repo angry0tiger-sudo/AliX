@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from research.ai_ensemble.ttm_risk import (
@@ -12,7 +13,10 @@ from research.ai_ensemble.ttm_risk import (
 from scripts.run_m13_dynamic_risk import (
     BASE_ALLOCATION_FRACTION,
     DYNAMIC_STOP_MULTIPLE,
+    EntryParameters,
+    ReplayArrays,
     TTMForecast,
+    _mark_trade_equity_curve,
     build_ttm_forecast_from_variance,
     calculate_dynamic_position_fraction,
     dynamic_stop_price,
@@ -158,3 +162,38 @@ def test_ttm_forecast_result_is_an_explicit_risk_only_object() -> None:
     )
     assert result.risk_multiplier == pytest.approx(0.5)
     assert result.position_fraction == pytest.approx(0.5)
+
+
+
+def test_open_position_mark_to_market_includes_estimated_exit_fee() -> None:
+    arrays = ReplayArrays(
+        opened=np.asarray([100.0, 100.0, 115.0], dtype=np.float64),
+        high=np.asarray([101.0, 111.0, 121.0], dtype=np.float64),
+        low=np.asarray([99.0, 99.0, 114.0], dtype=np.float64),
+        close=np.asarray([100.0, 110.0, 120.0], dtype=np.float64),
+        atr=np.ones(3, dtype=np.float64),
+        entry_signals=np.zeros(3, dtype=np.bool_),
+        opposite_signals=np.zeros(3, dtype=np.bool_),
+        dates=pd.Series(pd.date_range("2022-01-01", periods=3, freq="4h", tz="UTC")),
+    )
+    entry = EntryParameters(
+        signal_index=0,
+        entry_index=1,
+        entry_price=100.0,
+        signal_atr=2.0,
+        stop_price=98.0,
+        target_price=108.0,
+        position_fraction=0.5,
+        risk_forecast=None,
+    )
+    marks = _mark_trade_equity_curve(
+        arrays,
+        entry,
+        exit_index=2,
+        exit_price=120.0,
+        quantity=5.0,
+        cash_after_entry=500.0,
+        half_side_cost=0.0025,
+    )
+    assert marks[0] == pytest.approx(500.0 + 5.0 * 110.0 * 0.9975)
+    assert marks[1] == pytest.approx(500.0 + 5.0 * 120.0 * 0.9975)
