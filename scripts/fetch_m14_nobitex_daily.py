@@ -92,10 +92,13 @@ def parse_daily_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
     if status != "ok":
         raise ValueError(f"m14_nobitex_udf_status:{status}")
     names = ("t", "o", "h", "l", "c", "v")
-    arrays = [payload.get(name) for name in names]
-    if any(not isinstance(value, list) for value in arrays):
-        raise ValueError("m14_nobitex_arrays_missing")
-    lengths = {len(value) for value in arrays if isinstance(value, list)}
+    arrays: list[list[Any]] = []
+    for name in names:
+        values = payload.get(name)
+        if not isinstance(values, list):
+            raise ValueError("m14_nobitex_arrays_missing")
+        arrays.append(values)
+    lengths = {len(values) for values in arrays}
     if len(lengths) != 1:
         raise ValueError("m14_nobitex_array_length_mismatch")
     if lengths and next(iter(lengths)) > MAX_RESPONSE_CANDLES:
@@ -161,7 +164,10 @@ def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
             batch = parse_daily_payload(request_public_json(params))
             for row in batch:
                 stamp = int(row["timestamp"])
-                if START_TIMESTAMP <= stamp <= END_TIMESTAMP:
+                if (
+                    START_TIMESTAMP <= stamp
+                    and stamp + DAY_SECONDS <= END_TIMESTAMP
+                ):
                     prior = rows_by_timestamp.get(stamp)
                     if prior is not None and prior != row:
                         raise ValueError("m14_conflicting_duplicate_candle")
@@ -237,6 +243,12 @@ def write_symbol(
         "requested_end_timestamp": END_TIMESTAMP,
         "start_timestamp": int(rows[0]["timestamp"]) if rows else None,
         "end_timestamp": int(rows[-1]["timestamp"]) if rows else None,
+        "end_candle_close_timestamp": (
+            int(rows[-1]["timestamp"]) + DAY_SECONDS if rows else None
+        ),
+        "last_candle_completed_by_cutoff": (
+            bool(rows) and int(rows[-1]["timestamp"]) + DAY_SECONDS <= END_TIMESTAMP
+        ),
         "start_utc": rows[0]["date"] if rows else None,
         "end_utc": rows[-1]["date"] if rows else None,
         "row_count": len(rows),
@@ -288,6 +300,8 @@ def run_capture(output_dir: Path, commit_sha: str) -> dict[str, Any]:
         "data_scope": "PRE_HACK_ONLY",
         "requested_start_timestamp": START_TIMESTAMP,
         "requested_end_timestamp": END_TIMESTAMP,
+        "candle_completion_cutoff_timestamp": END_TIMESTAMP,
+        "candle_cutoff_policy": "exclude_daily_candles_whose_close_is_after_cutoff",
         "requested_start_utc": "2021-10-31T20:30:00Z",
         "requested_end_utc": "2025-06-17T20:30:00Z",
         "minimum_history_days_per_symbol": MIN_HISTORY_DAYS,

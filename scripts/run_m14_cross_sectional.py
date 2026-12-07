@@ -16,9 +16,9 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import Ridge
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import Ridge  # type: ignore[import-untyped]
+from sklearn.pipeline import Pipeline  # type: ignore[import-untyped]
+from sklearn.preprocessing import StandardScaler  # type: ignore[import-untyped]
 
 SYMBOLS = ("ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT")
 BTC_SHA256 = "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e"
@@ -176,8 +176,16 @@ def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> Asset
     timestamps = frame["timestamp"].astype("int64").to_numpy()
     if len(np.unique(timestamps)) != len(timestamps):
         raise ValueError(f"m14_asset_duplicate_timestamps:{symbol}")
-    if timestamps[0] < START_TIMESTAMP or timestamps[-1] > END_TIMESTAMP:
+    if (
+        timestamps[0] < START_TIMESTAMP
+        or timestamps[-1] + DAY_SECONDS > END_TIMESTAMP
+    ):
         raise ValueError(f"m14_asset_timestamp_out_of_prehack_bounds:{symbol}")
+    expected_candle_close = int(timestamps[-1]) + DAY_SECONDS
+    if manifest.get("end_candle_close_timestamp") != expected_candle_close:
+        raise ValueError(f"m14_asset_candle_close_manifest_mismatch:{symbol}")
+    if expected_candle_close > END_TIMESTAMP:
+        raise ValueError(f"m14_daily_candle_crosses_prehack_cutoff:{symbol}")
     prices = frame[["open", "high", "low", "close"]].to_numpy(dtype=float)
     volumes = frame["volume"].to_numpy(dtype=float)
     if not np.isfinite(prices).all() or not np.isfinite(volumes).all():
@@ -276,7 +284,8 @@ def _load_btc_benchmark(path: Path) -> tuple[np.ndarray, np.ndarray, str]:
         raise ValueError("m14_btc_benchmark_grid_invalid")
     if stamps[0] != 1_635_712_200 or stamps[-1] != 1_750_192_200:
         raise ValueError("m14_btc_benchmark_bounds_invalid")
-    return stamps, closes, digest
+    completed = stamps + 3600 <= END_TIMESTAMP
+    return stamps[completed], closes[completed], digest
 
 
 def _btc_close_at_or_before(
