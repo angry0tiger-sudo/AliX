@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import pytest
 
 from research.ai_ensemble.ttm_risk import (
@@ -52,7 +51,7 @@ def test_4h_signal_maps_to_final_hourly_return_observation_without_lookahead() -
 
 
 def test_ttm_origins_require_full_context_and_24h_dataset_window() -> None:
-    signals = [100, 130, 1590, 7900]
+    signals = [100, 130, 1590, 7949]
     valid, origins = eligible_ttm_origins(signals, risk_target_rows=31_800)
     assert valid == [130, 1590]
     assert origins == [522, 6362]
