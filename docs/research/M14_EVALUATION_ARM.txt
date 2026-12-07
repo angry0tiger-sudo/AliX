@@ -1,0 +1,8 @@
+Owner-authorized M14 evaluation trigger.
+Trial: NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01
+Data: immutable Nobitex public daily PRE-HACK panel at data/nobitex/prehack/m14/.
+Scope: ETHUSDT, ADAUSDT, XRPUSDT, DOGEUSDT, LINKUSDT only.
+Costs: 50 bps and 90 bps only.
+BTCUSDT: use existing immutable PRE-HACK hourly benchmark only; no new capture.
+No Holdout, no Post-hack, no private API, no external venues, no paper or real orders.
+Champion=null; order_permission=false; trading_authorization=NO-GO.
