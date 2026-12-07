@@ -1,0 +1,210 @@
+name: M12 BTCUSDT 4h Ensemble Economic Evaluation
+
+on:
+  push:
+    branches:
+      - research/nobitex-hf-strategy
+    paths:
+      - config/m12/ensemble_strategies_preregistration.json
+      - scripts/run_m12_ensemble.py
+      - tests/unit/test_m12_ensemble.py
+      - .github/workflows/m12-ensemble-evaluation.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: alix-m12-ensemble-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  m12-ensemble:
+    if: github.ref == 'refs/heads/research/nobitex-hf-strategy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ALIX_ENV: paper
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      ALIX_REPORTING_ENABLED: "false"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Require Standard CI success for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          target_sha = os.environ["TARGET_SHA"]
+          target_branch = os.environ["TARGET_BRANCH"]
+          token = os.environ["GH_TOKEN"]
+          expected_branch = "research/nobitex-hf-strategy"
+          if target_branch != expected_branch:
+              raise SystemExit("m12_unsupported_branch:" + target_branch)
+
+          url = (
+              f"https://api.github.com/repos/{repository}/actions/workflows/ci.yml/runs"
+              f"?head_sha={target_sha}&per_page=100"
+          )
+          deadline = time.monotonic() + 85 * 60
+          while time.monotonic() < deadline:
+              request = Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              with urlopen(request, timeout=20) as response:
+                  payload = json.load(response)
+
+              matches = [
+                  run for run in payload.get("workflow_runs", [])
+                  if run.get("head_sha") == target_sha
+                  and run.get("head_branch") == expected_branch
+                  and run.get("event") == "push"
+              ]
+              if matches:
+                  latest = max(
+                      matches,
+                      key=lambda item: (
+                          item.get("run_number", 0),
+                          item.get("run_attempt", 0),
+                      ),
+                  )
+                  if latest.get("status") == "completed":
+                      if latest.get("conclusion") != "success":
+                          raise SystemExit(
+                              "m12_exact_sha_ci_not_green:"
+                              + str(latest.get("conclusion"))
+                          )
+                      print(json.dumps({
+                          "gate": "PASS",
+                          "target_sha": target_sha,
+                          "ci_run_id": latest.get("id"),
+                          "ci_run_url": latest.get("html_url"),
+                          "ci_conclusion": latest.get("conclusion"),
+                      }, sort_keys=True))
+                      break
+              time.sleep(20)
+          else:
+              raise SystemExit("m12_exact_sha_ci_gate_timeout:" + target_sha)
+          PY
+
+      - name: Checkout the exact evaluated commit without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned offline research dependencies
+        run: |
+          python -m pip install pip==25.2
+          python -m pip install numpy==2.5.4 pandas==2.3.3 pytest==9.0.3
+
+      - name: Assert frozen M12 scope and fail-closed safety
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "${{ github.sha }}"
+          test "$GITHUB_REF" = "refs/heads/research/nobitex-hf-strategy"
+          test "$ALIX_DRY_RUN" = "true"
+          test "$ALIX_ALLOW_LIVE_TRADING" = "false"
+          test -f data/nobitex/prehack/nobitex-btcusdt-1h.csv
+          test ! -e data/holdout
+          test ! -e data/posthack
+          python - <<'PY'
+          from scripts.run_m12_ensemble import (
+              EXPECTED_CONFIG_SHA256,
+              EXPECTED_DATA_SHA256,
+              EXPECTED_MANIFEST_SHA256,
+              TRIAL_ID,
+              _verify_locked_inputs,
+          )
+
+          config, config_hash, manifest_hash = _verify_locked_inputs()
+          assert TRIAL_ID == "M12-ENSEMBLE-DONCHIAN-MEANREVERSION-BTCUSDT-4H-01"
+          assert config_hash == EXPECTED_CONFIG_SHA256
+          assert manifest_hash == EXPECTED_MANIFEST_SHA256
+          assert EXPECTED_DATA_SHA256 == config["data"]["source_csv_sha256"]
+          safety = config["scope_and_safety"]
+          assert safety["new_capture"] is False
+          assert safety["network_market_data_fetch_during_evaluation"] is False
+          assert safety["paid_services_or_data"] is False
+          assert safety["private_api_calls"] == 0
+          assert safety["paper_orders"] == 0
+          assert safety["real_order_attempts"] == 0
+          assert safety["holdout_access"] is False
+          assert safety["posthack_access"] is False
+          assert safety["Champion"] is None
+          assert safety["order_permission"] is False
+          assert safety["trading_authorization"] == "NO-GO"
+          PY
+
+      - name: Run synthetic-only M12 ensemble and execution tests
+        run: pytest tests/unit/test_m12_ensemble.py -q
+
+      - name: Run registered M12 BTCUSDT 4h evaluation at 50 and 90 bps
+        run: python scripts/run_m12_ensemble.py --output artifacts/m12/m12_ensemble_report.json
+
+      - name: Write aggregate and stable-fold metrics to job summary
+        if: success()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(
+              Path("artifacts/m12/m12_ensemble_report.json").read_text(encoding="utf-8")
+          )
+          lines = [
+              "# M12 BTCUSDT 4h Ensemble Evaluation",
+              "",
+              f"Trial: {report['trial_id']}",
+              f"Overall verdict: {report['overall_verdict']}",
+              "",
+              "| Cost (round trip) | NetPF | MaxDD | Trades | Stable folds | Verdict |",
+              "|---:|---:|---:|---:|---:|---|",
+          ]
+          for cost, scenario in report["scenarios"].items():
+              pf = "N/A" if scenario["NetPF"] is None else f"{scenario['NetPF']:.6f}"
+              stable = f"{scenario['stable_folds_count']}/4"
+              lines.append(
+                  f"| {cost} bps | {pf} | {scenario['MaxDD_pct']:.4f}% | "
+                  f"{scenario['Trades']} | {stable} | {scenario['verdict']} |"
+              )
+          lines.extend([
+              "",
+              "Safety: Champion=null; order_permission=false; trading_authorization=NO-GO.",
+              "No new capture, paid data, private API, Holdout, Post-hack or order submission.",
+          ])
+          summary = chr(10).join(lines) + chr(10)
+          print(summary)
+          with Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+              stream.write(summary)
+          PY
+
+      - name: Upload M12 evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-m12-ensemble-${{ github.run_id }}
+          path: artifacts/m12/
+          if-no-files-found: warn
+          retention-days: 30

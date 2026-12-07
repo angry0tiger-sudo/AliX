@@ -5,7 +5,7 @@
 **Branch:** research/nobitex-hf-strategy  
 **Trial ID:** M12-ENSEMBLE-DONCHIAN-MEANREVERSION-BTCUSDT-4H-01  
 **Configuration:** config/m12/ensemble_strategies_preregistration.json  
-**Configuration SHA-256:** 9acd5feddbadf1a90632fd5ecff70258cf1a78d79a2cdbbf2c69868d6fcd3647
+**Configuration SHA-256:** 6286232ddc4371bc547b8890021398941e6f25ebf7f65644c1bcf97d0c3d4b48
 
 ## 1. Context and decision
 
