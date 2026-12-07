@@ -173,13 +173,24 @@ def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> Asset
     frame = frame.copy()
     frame["timestamp"] = (parsed.astype("int64") // 1_000_000_000).astype("int64")
     frame = frame.sort_values("timestamp", kind="stable").reset_index(drop=True)
+    if frame.empty:
+        if manifest.get("row_count") != 0 or manifest.get("history_days") != 0:
+            raise ValueError(f"m14_empty_asset_manifest_mismatch:{symbol}")
+        return AssetPanel(
+            symbol=symbol,
+            frame=frame,
+            timestamp_to_index={},
+            features={},
+            training_rows=(),
+            row_count=0,
+            history_days=0,
+            missing_daily_intervals=0,
+            csv_sha256=digest,
+        )
     timestamps = frame["timestamp"].astype("int64").to_numpy()
     if len(np.unique(timestamps)) != len(timestamps):
         raise ValueError(f"m14_asset_duplicate_timestamps:{symbol}")
-    if (
-        timestamps[0] < START_TIMESTAMP
-        or timestamps[-1] + DAY_SECONDS > END_TIMESTAMP
-    ):
+    if timestamps[0] < START_TIMESTAMP or timestamps[-1] + DAY_SECONDS > END_TIMESTAMP:
         raise ValueError(f"m14_asset_timestamp_out_of_prehack_bounds:{symbol}")
     expected_candle_close = int(timestamps[-1]) + DAY_SECONDS
     if manifest.get("end_candle_close_timestamp") != expected_candle_close:
@@ -429,14 +440,78 @@ def run_evaluation(
             "history_days": panel.history_days,
             "minimum_two_year_history_met": panel.history_days >= 730,
             "missing_daily_intervals": panel.missing_daily_intervals,
-            "start_timestamp": int(panel.frame.iloc[0]["timestamp"]),
-            "end_timestamp": int(panel.frame.iloc[-1]["timestamp"]),
+            "start_timestamp": (
+                int(panel.frame.iloc[0]["timestamp"]) if panel.row_count else None
+            ),
+            "end_timestamp": (
+                int(panel.frame.iloc[-1]["timestamp"]) if panel.row_count else None
+            ),
             "csv_sha256": panel.csv_sha256,
         }
         for symbol, panel in panels.items()
     }
     if first_common is None:
-        raise ValueError("m14_no_common_valid_features")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        blocked_metrics = {
+            "net_profit_factor": None,
+            "max_drawdown": None,
+            "completed_asset_trades": 0,
+            "completed_cohorts": 0,
+            "ending_nav_multiple": 1.0,
+            "folds": [],
+            "gate_results": {
+                "net_profit_factor_gte_1_10": False,
+                "completed_asset_trades_gte_50": False,
+                "max_drawdown_lte_15pct": False,
+            },
+            "cohort_count": 0,
+        }
+        report = {
+            "schema_version": "alix.m14.cross-sectional-momentum-report.v1",
+            "trial_id": registration["trial_id"],
+            "evaluation_status": "BLOCKED_DATA",
+            "overall_verdict": "BLOCKED_DATA",
+            "data_status": "NO_COMMON_VALID_DAILY_FEATURES",
+            "commit_sha": commit_sha,
+            "preregistration_sha256": sha256_file(preregistration_path),
+            "data_directory": str(data_dir),
+            "data_provider": "Nobitex public UDF history API only",
+            "data_scope": "PRE_HACK_ONLY",
+            "history_by_symbol": history_report,
+            "common_feature_start_timestamp": None,
+            "oos_start_timestamp": None,
+            "oos_decision_count": 0,
+            "completed_cohorts": 0,
+            "skipped_decisions": {"no_common_features": 0},
+            "cost_scenarios": {"50": blocked_metrics, "90": blocked_metrics},
+            "economic_gates": {
+                "net_profit_factor_gte": 1.10,
+                "completed_asset_trades_gte": 50,
+                "max_drawdown_lte": 0.15,
+                "both_cost_scenarios_required": True,
+            },
+            "safety": {
+                "Champion": None,
+                "order_permission": False,
+                "trading_authorization": "NO-GO",
+                "private_api_calls": 0,
+                "exchange_network_calls_during_evaluation": 0,
+                "real_order_attempts": 0,
+                "paper_orders": 0,
+                "holdout_access": False,
+                "posthack_access": False,
+                "new_btc_capture": False,
+                "external_venue_access": False,
+                "paid_services_or_data": False,
+                "main_branch_modified": False,
+            },
+        }
+        report_path = output_dir / "m14_cross_sectional_report.json"
+        report_path.write_text(
+            json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\\n",
+            encoding="utf-8",
+        )
+        return report
     if min(panel.history_days for panel in panels.values()) < 730:
         data_status = "HISTORY_SHORTFALL"
     else:

@@ -164,10 +164,7 @@ def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
             batch = parse_daily_payload(request_public_json(params))
             for row in batch:
                 stamp = int(row["timestamp"])
-                if (
-                    START_TIMESTAMP <= stamp
-                    and stamp + DAY_SECONDS <= END_TIMESTAMP
-                ):
+                if START_TIMESTAMP <= stamp and stamp + DAY_SECONDS <= END_TIMESTAMP:
                     prior = rows_by_timestamp.get(stamp)
                     if prior is not None and prior != row:
                         raise ValueError("m14_conflicting_duplicate_candle")
