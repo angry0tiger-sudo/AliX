@@ -508,9 +508,7 @@ def _simulate_one_trade(
     equity_before_entry: float,
 ) -> tuple[dict[str, Any], int, list[float], float]:
     quantity = equity_before_entry / (entry.entry_price * (1.0 + half_side_cost))
-    exit_index, exit_price, exit_reason = _find_trade_exit(
-        arrays, entry, end_index
-    )
+    exit_index, exit_price, exit_reason = _find_trade_exit(arrays, entry, end_index)
     marked_values = _mark_trade_equity_curve(
         arrays,
         entry,
