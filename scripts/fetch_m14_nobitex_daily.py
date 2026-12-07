@@ -107,7 +107,13 @@ def parse_daily_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, int):
             raise ValueError("m14_nobitex_timestamp_invalid")
         numbers: list[float] = []
-        for raw in (arrays[1][index], arrays[2][index], arrays[3][index], arrays[4][index], arrays[5][index]):
+        for raw in (
+            arrays[1][index],
+            arrays[2][index],
+            arrays[3][index],
+            arrays[4][index],
+            arrays[5][index],
+        ):
             try:
                 value = float(raw)
             except (TypeError, ValueError):
@@ -313,7 +319,11 @@ def run_capture(output_dir: Path, commit_sha: str) -> dict[str, Any]:
         json.dumps(aggregate, indent=2, sort_keys=True, allow_nan=False) + "\n",
         encoding="utf-8",
     )
-    aggregate["aggregate_manifest_sha256"] = sha256_file(aggregate_path)
+    aggregate_digest = sha256_file(aggregate_path)
+    aggregate["aggregate_manifest_sha256"] = aggregate_digest
+    aggregate_path.with_suffix(".json.sha256").write_text(
+        f"{aggregate_digest}  {aggregate_path.name}\n", encoding="utf-8"
+    )
     return aggregate
 
 

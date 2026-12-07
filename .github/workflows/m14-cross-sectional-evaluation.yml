@@ -3,7 +3,7 @@ name: M14 Cross-Sectional Momentum Economic Evaluation
 on:
   push:
     branches: [research/nobitex-hf-strategy]
-    paths: [docs/research/M14_EVALUATION_TRIGGER.txt]
+    paths: [docs/research/M14_EVALUATION_ARM.txt]
 
 permissions:
   contents: read

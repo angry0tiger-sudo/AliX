@@ -91,7 +91,11 @@ def simulate_trade(
         high = float(bar["high"])
         low = float(bar["low"])
         close = float(bar["close"])
-        if min(opened, high, low, close) <= 0 or high < max(opened, close) or low > min(opened, close):
+        if (
+            min(opened, high, low, close) <= 0
+            or high < max(opened, close)
+            or low > min(opened, close)
+        ):
             raise ValueError("m14_execution_ohlc_invalid")
         if opened <= stop_price:
             return opened / entry_price - 1.0, "STOP_GAP"
@@ -130,9 +134,7 @@ def calculate_metrics(
     }
 
 
-def _load_asset(
-    data_dir: Path, symbol: str, prereg: Mapping[str, Any]
-) -> AssetPanel:
+def _load_asset(data_dir: Path, symbol: str, prereg: Mapping[str, Any]) -> AssetPanel:
     stem = f"{symbol.lower()}_1d"
     csv_path = data_dir / f"{stem}.csv"
     manifest_path = data_dir / f"{stem}.manifest.json"
@@ -142,13 +144,25 @@ def _load_asset(
     digest = sha256_file(csv_path)
     if manifest.get("csv_sha256") != digest:
         raise ValueError(f"m14_asset_sha256_mismatch:{symbol}")
-    if manifest.get("symbol") != symbol or manifest.get("provider") != "Nobitex public UDF history API":
+    if (
+        manifest.get("symbol") != symbol
+        or manifest.get("provider") != "Nobitex public UDF history API"
+    ):
         raise ValueError(f"m14_asset_provenance_mismatch:{symbol}")
-    if manifest.get("data_scope") != "PRE_HACK_ONLY" or manifest.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL":
+    if (
+        manifest.get("data_scope") != "PRE_HACK_ONLY"
+        or manifest.get("source_policy") != "NOBITEX_PUBLIC_API_ONLY_NO_BACKFILL"
+    ):
         raise ValueError(f"m14_asset_scope_mismatch:{symbol}")
-    if manifest.get("holdout_access") is not False or manifest.get("posthack_access") is not False:
+    if (
+        manifest.get("holdout_access") is not False
+        or manifest.get("posthack_access") is not False
+    ):
         raise ValueError(f"m14_asset_safety_manifest_invalid:{symbol}")
-    if manifest.get("private_api_calls") != 0 or manifest.get("real_order_attempts") != 0:
+    if (
+        manifest.get("private_api_calls") != 0
+        or manifest.get("real_order_attempts") != 0
+    ):
         raise ValueError(f"m14_asset_safety_counts_invalid:{symbol}")
 
     frame = pd.read_csv(csv_path)
@@ -170,9 +184,13 @@ def _load_asset(
         raise ValueError(f"m14_asset_non_finite_values:{symbol}")
     if (prices <= 0).any() or (volumes < 0).any():
         raise ValueError(f"m14_asset_price_or_volume_invalid:{symbol}")
-    if (frame["high"].to_numpy(dtype=float) < np.maximum(prices[:, 0], prices[:, 3])).any():
+    if (
+        frame["high"].to_numpy(dtype=float) < np.maximum(prices[:, 0], prices[:, 3])
+    ).any():
         raise ValueError(f"m14_asset_high_invariant_failed:{symbol}")
-    if (frame["low"].to_numpy(dtype=float) > np.minimum(prices[:, 0], prices[:, 3])).any():
+    if (
+        frame["low"].to_numpy(dtype=float) > np.minimum(prices[:, 0], prices[:, 3])
+    ).any():
         raise ValueError(f"m14_asset_low_invariant_failed:{symbol}")
 
     missing = int(
@@ -183,11 +201,16 @@ def _load_asset(
     )
     row_count = len(frame)
     history_days = int((int(timestamps[-1]) - int(timestamps[0])) // DAY_SECONDS + 1)
-    if manifest.get("row_count") != row_count or manifest.get("history_days") != history_days:
+    if (
+        manifest.get("row_count") != row_count
+        or manifest.get("history_days") != history_days
+    ):
         raise ValueError(f"m14_asset_manifest_coverage_mismatch:{symbol}")
     if manifest.get("missing_daily_intervals") != missing:
         raise ValueError(f"m14_asset_manifest_gap_count_mismatch:{symbol}")
-    if not math.isclose(float(prereg["data"]["minimum_history_days_per_symbol"]), 730.0):
+    if not math.isclose(
+        float(prereg["data"]["minimum_history_days_per_symbol"]), 730.0
+    ):
         raise ValueError("m14_preregistration_minimum_history_changed")
 
     opens = frame["open"].to_numpy(dtype=float)
@@ -204,7 +227,9 @@ def _load_asset(
         momentum = closes[index] / closes[index - 7] - 1.0
         log_returns = np.diff(np.log(closes[index - 30 : index + 1]))
         volatility = float(np.std(log_returns, ddof=1) * math.sqrt(365.0))
-        liquidity = float(math.log1p(float(np.sum(quote_turnover[index - 6 : index + 1]))))
+        liquidity = float(
+            math.log1p(float(np.sum(quote_turnover[index - 6 : index + 1])))
+        )
         values = (float(momentum), volatility, liquidity)
         if not all(math.isfinite(value) for value in values):
             continue
@@ -214,7 +239,9 @@ def _load_asset(
         if index + 8 < row_count and np.all(np.diff(future_stamps) == DAY_SECONDS):
             target = float(opens[index + 8] / opens[index + 1] - 1.0)
             if math.isfinite(target):
-                training_rows.append((stamp, values, target, int(timestamps[index + 8])))
+                training_rows.append(
+                    (stamp, values, target, int(timestamps[index + 8]))
+                )
 
     _ = opens, highs, lows
     index_map = {int(stamp): index for index, stamp in enumerate(timestamps)}
@@ -347,7 +374,8 @@ def _evaluate_cost(
                 overall["net_profit_factor"] is not None
                 and float(overall["net_profit_factor"]) >= 1.10
             ),
-            "completed_asset_trades_gte_50": int(overall["completed_asset_trades"]) >= 50,
+            "completed_asset_trades_gte_50": int(overall["completed_asset_trades"])
+            >= 50,
             "max_drawdown_lte_15pct": float(overall["max_drawdown"]) <= 0.15,
         },
         "cohort_count": len(cohort_rows),
@@ -372,15 +400,17 @@ def run_evaluation(
         raise ValueError("m14_registered_universe_mismatch")
     if float(prereg["model"]["alpha"]) != 1.0:
         raise ValueError("m14_ridge_alpha_mismatch")
-    if prereg["portfolio"]["stop_loss"] != 0.10 or prereg["portfolio"]["take_profit"] != 0.20:
+    if (
+        prereg["portfolio"]["stop_loss"] != 0.10
+        or prereg["portfolio"]["take_profit"] != 0.20
+    ):
         raise ValueError("m14_barrier_config_mismatch")
 
-    panels = {
-        symbol: _load_asset(data_dir, symbol, prereg)
-        for symbol in SYMBOLS
-    }
+    panels = {symbol: _load_asset(data_dir, symbol, prereg) for symbol in SYMBOLS}
     btc_timestamps, btc_closes, btc_digest = _load_btc_benchmark(btc_csv)
-    common_features = set.intersection(*(set(panel.features) for panel in panels.values()))
+    common_features = set.intersection(
+        *(set(panel.features) for panel in panels.values())
+    )
     ordered_common = sorted(common_features)
     first_common = ordered_common[0] if ordered_common else None
 
@@ -412,7 +442,11 @@ def run_evaluation(
     panel_training.sort(key=lambda item: (item[0], item[1]))
 
     cohorts: list[dict[str, Any]] = []
-    skipped = {"missing_features": 0, "training_not_ready": 0, "execution_path_incomplete": 0}
+    skipped = {
+        "missing_features": 0,
+        "training_not_ready": 0,
+        "execution_path_incomplete": 0,
+    }
     oos_start = first_common + 365 * DAY_SECONDS
     decision_timestamps = [
         stamp
@@ -488,9 +522,7 @@ def run_evaluation(
                 "trades": trades,
             }
         )
-        btc_current = _btc_close_at_or_before(
-            btc_timestamps, btc_closes, decision_time
-        )
+        btc_current = _btc_close_at_or_before(btc_timestamps, btc_closes, decision_time)
         btc_future = _btc_close_at_or_before(
             btc_timestamps, btc_closes, decision_time + WEEK_SECONDS
         )
@@ -498,16 +530,13 @@ def run_evaluation(
             benchmark_returns.append(btc_future / btc_current - 1.0)
 
     cost_results = {
-        str(cost): _evaluate_cost(cost_bps=cost, cohorts=cohorts)
-        for cost in (50, 90)
+        str(cost): _evaluate_cost(cost_bps=cost, cohorts=cohorts) for cost in (50, 90)
     }
     both_pass = all(
         all(result["gate_results"].values()) for result in cost_results.values()
     )
     overall_verdict = (
-        "PASS_RESEARCH_ONLY"
-        if both_pass
-        else ("NO_GO" if cohorts else "BLOCKED_DATA")
+        "PASS_RESEARCH_ONLY" if both_pass else ("NO_GO" if cohorts else "BLOCKED_DATA")
     )
     output_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
