@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: alix-m11-mean-reversion-\${{ github.ref }}
+  group: alix-m11-mean-reversion-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -33,10 +33,10 @@ jobs:
     steps:
       - name: Require Standard CI success for this exact commit
         env:
-          GH_TOKEN: \${{ github.token }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
-          TARGET_SHA: \${{ github.sha }}
-          TARGET_BRANCH: \${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
         run: |
           python - <<'PY'
           import json
@@ -105,7 +105,7 @@ jobs:
       - name: Checkout the exact evaluated commit without persisted credentials
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -122,7 +122,7 @@ jobs:
       - name: Assert frozen M11 scope and fail-closed safety
         run: |
           set -euo pipefail
-          test "$GITHUB_SHA" = "\${{ github.sha }}"
+          test "$GITHUB_SHA" = "${{ github.sha }}"
           test "$GITHUB_REF" = "refs/heads/research/nobitex-hf-strategy"
           test "$ALIX_DRY_RUN" = "true"
           test "$ALIX_ALLOW_LIVE_TRADING" = "false"
@@ -165,7 +165,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: alix-m11-mean-reversion-\${{ github.run_id }}
+          name: alix-m11-mean-reversion-${{ github.run_id }}
           path: artifacts/m11/
           if-no-files-found: warn
           retention-days: 30
