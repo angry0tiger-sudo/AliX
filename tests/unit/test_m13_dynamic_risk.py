@@ -59,7 +59,7 @@ def test_ttm_origins_require_full_context_and_24h_dataset_window() -> None:
     valid, origins = eligible_ttm_origins(signals, risk_target_rows=31_800)
     assert valid == [130, 1590]
     assert origins == [522, 6362]
-    with pytest.raises(ValueError, match="not increasing"):
+    with pytest.raises(ValueError, match="not_increasing"):
         eligible_ttm_origins([1590, 130], risk_target_rows=31_800)
 
 
@@ -91,7 +91,7 @@ def test_position_size_rejects_missing_zero_or_non_finite_volatility() -> None:
         (float("nan"), 0.01),
         (0.01, float("inf")),
     ):
-        with pytest.raises(ValueError, match="volatility inputs invalid"):
+        with pytest.raises(ValueError, match="volatility_inputs_invalid"):
             calculate_dynamic_position_fraction(target, predicted)
 
 
@@ -104,7 +104,7 @@ def test_dynamic_stop_uses_two_times_forecast_volatility_in_log_price_space() ->
 
 
 def test_dynamic_stop_rejects_invalid_forecast() -> None:
-    with pytest.raises(ValueError, match="dynamic stop inputs invalid"):
+    with pytest.raises(ValueError, match="dynamic_stop_inputs_invalid"):
         dynamic_stop_price(100.0, 0.0)
 
 
@@ -130,7 +130,7 @@ def test_ttm_forecast_builds_target_from_previous_24_hours_only() -> None:
 
 def test_ttm_forecast_rejects_future_window_and_invalid_prediction() -> None:
     values = np.full(550, 0.0001, dtype=np.float64)
-    with pytest.raises(ValueError, match="forecast horizon unavailable"):
+    with pytest.raises(ValueError, match="forecast_horizon_unavailable"):
         build_ttm_forecast_from_variance(
             signal_index=10,
             origin_index=530,
@@ -138,7 +138,7 @@ def test_ttm_forecast_rejects_future_window_and_invalid_prediction() -> None:
             hourly_return_variance=values,
             target_floor_applied_fraction=0.0,
         )
-    with pytest.raises(ValueError, match="forecast output invalid"):
+    with pytest.raises(ValueError, match="forecast_output_invalid"):
         build_ttm_forecast_from_variance(
             signal_index=10,
             origin_index=520,
