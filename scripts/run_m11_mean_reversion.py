@@ -61,6 +61,14 @@ class Position:
     equity_before_entry: float
 
 
+@dataclass(frozen=True)
+class ExitDecision:
+    exit_index: int
+    exit_price: float
+    exit_reason: str
+    marked_equity_before_exit: float | None
+
+
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
@@ -413,13 +421,13 @@ def _build_trade_record(
     }
 
 
-def _simulate_fold(
+def _validate_fold_request(
     data: pd.DataFrame,
     start_index: int,
     end_index: int,
     round_trip_cost_bps: float,
     initial_equity: float,
-) -> dict[str, Any]:
+) -> None:
     if not 0 <= start_index < end_index <= len(data):
         raise ValueError("m11_fold_indices_invalid")
     if round_trip_cost_bps not in COST_SCENARIOS_BPS:
@@ -427,6 +435,103 @@ def _simulate_fold(
     if initial_equity <= 0.0 or not np.isfinite(initial_equity):
         raise ValueError("m11_initial_equity_invalid")
 
+
+def _position_from_signal(
+    *,
+    index: int,
+    end_index: int,
+    entry_signals: NDArray[np.bool_],
+    opened: NDArray[np.float64],
+    atr: NDArray[np.float64],
+    cash: float,
+    fee: float,
+) -> Position | None:
+    if not bool(entry_signals[index]) or index + 1 >= end_index:
+        return None
+    return _create_position(
+        signal_index=index,
+        entry_index=index + 1,
+        entry_price=float(opened[index + 1]),
+        signal_atr=float(atr[index]),
+        equity_before_entry=cash,
+        half_side_cost=fee,
+    )
+
+
+def _mark_open_position(
+    position: Position, close_price: float, fee: float
+) -> float:
+    return float(
+        position.cash_after_entry
+        + position.quantity * close_price * (1.0 - fee)
+    )
+
+
+def _position_exit_decision(
+    position: Position,
+    index: int,
+    end_index: int,
+    opened: NDArray[np.float64],
+    low: NDArray[np.float64],
+    close: NDArray[np.float64],
+    bollinger_exits: NDArray[np.bool_],
+    rsi_exits: NDArray[np.bool_],
+    fee: float,
+) -> ExitDecision | None:
+    stop_exit = _resolve_stop_exit(
+        float(opened[index]), float(low[index]), position.stop_price
+    )
+    if stop_exit is not None:
+        return ExitDecision(index, stop_exit[0], stop_exit[1], None)
+    if index == end_index - 1:
+        return ExitDecision(
+            index, float(close[index]), "fold_end_liquidation", None
+        )
+    if bool(bollinger_exits[index]) or bool(rsi_exits[index]):
+        reason = (
+            "bollinger_middle_next_open"
+            if bool(bollinger_exits[index])
+            else "rsi_overbought_next_open"
+        )
+        return ExitDecision(
+            index + 1,
+            float(opened[index + 1]),
+            reason,
+            _mark_open_position(position, float(close[index]), fee),
+        )
+    return None
+
+
+def _finish_trade(
+    dates: pd.Series,
+    position: Position,
+    decision: ExitDecision,
+    round_trip_cost_bps: float,
+    fee: float,
+) -> tuple[float, dict[str, Any]]:
+    ending_equity = _ending_equity(position, decision.exit_price, fee)
+    trade = _build_trade_record(
+        dates,
+        position,
+        decision.exit_index,
+        decision.exit_price,
+        decision.exit_reason,
+        round_trip_cost_bps,
+        ending_equity,
+    )
+    return ending_equity, trade
+
+
+def _simulate_fold(
+    data: pd.DataFrame,
+    start_index: int,
+    end_index: int,
+    round_trip_cost_bps: float,
+    initial_equity: float,
+) -> dict[str, Any]:
+    _validate_fold_request(
+        data, start_index, end_index, round_trip_cost_bps, initial_equity
+    )
     fee = (round_trip_cost_bps / 2.0) / 10_000.0
     opened = data["open"].to_numpy(dtype=np.float64)
     low = data["low"].to_numpy(dtype=np.float64)
@@ -445,100 +550,50 @@ def _simulate_fold(
 
     while index < end_index:
         if position is None:
-            if bool(entry_signals[index]) and index + 1 < end_index:
-                equity_curve.append(cash)
-                candidate = _create_position(
-                    signal_index=index,
-                    entry_index=index + 1,
-                    entry_price=float(opened[index + 1]),
-                    signal_atr=float(atr[index]),
-                    equity_before_entry=cash,
-                    half_side_cost=fee,
-                )
-                if candidate is not None:
-                    position = candidate
-                    cash = candidate.cash_after_entry
-                    index = candidate.entry_index
-                    continue
+            equity_curve.append(cash)
+            candidate = _position_from_signal(
+                index=index,
+                end_index=end_index,
+                entry_signals=entry_signals,
+                opened=opened,
+                atr=atr,
+                cash=cash,
+                fee=fee,
+            )
+            if candidate is None:
                 index += 1
                 continue
-            equity_curve.append(cash)
-            index += 1
+            position = candidate
+            cash = candidate.cash_after_entry
+            index = candidate.entry_index
             continue
 
-        stop_exit = _resolve_stop_exit(
-            float(opened[index]), float(low[index]), position.stop_price
+        decision = _position_exit_decision(
+            position,
+            index,
+            end_index,
+            opened,
+            low,
+            close,
+            bollinger_exits,
+            rsi_exits,
+            fee,
         )
-        if stop_exit is not None:
-            exit_price, exit_reason = stop_exit
-            cash = _ending_equity(position, exit_price, fee)
-            trades.append(
-                _build_trade_record(
-                    dates,
-                    position,
-                    index,
-                    exit_price,
-                    exit_reason,
-                    round_trip_cost_bps,
-                    cash,
-                )
+        if decision is None:
+            equity_curve.append(
+                _mark_open_position(position, float(close[index]), fee)
             )
-            equity_curve.append(cash)
-            position = None
             index += 1
             continue
 
-        if index == end_index - 1:
-            exit_price = float(close[index])
-            cash = _ending_equity(position, exit_price, fee)
-            trades.append(
-                _build_trade_record(
-                    dates,
-                    position,
-                    index,
-                    exit_price,
-                    "fold_end_liquidation",
-                    round_trip_cost_bps,
-                    cash,
-                )
-            )
-            equity_curve.append(cash)
-            position = None
-            index += 1
-            continue
-
-        if bool(bollinger_exits[index]) or bool(rsi_exits[index]):
-            marked_equity = position.cash_after_entry + position.quantity * float(
-                close[index]
-            ) * (1.0 - fee)
-            equity_curve.append(float(marked_equity))
-            exit_index = index + 1
-            exit_price = float(opened[exit_index])
-            exit_reason = (
-                "bollinger_middle_next_open"
-                if bool(bollinger_exits[index])
-                else "rsi_overbought_next_open"
-            )
-            cash = _ending_equity(position, exit_price, fee)
-            trades.append(
-                _build_trade_record(
-                    dates,
-                    position,
-                    exit_index,
-                    exit_price,
-                    exit_reason,
-                    round_trip_cost_bps,
-                    cash,
-                )
-            )
-            position = None
-            index += 1
-            continue
-
-        marked_equity = position.cash_after_entry + position.quantity * float(
-            close[index]
-        ) * (1.0 - fee)
-        equity_curve.append(float(marked_equity))
+        if decision.marked_equity_before_exit is not None:
+            equity_curve.append(decision.marked_equity_before_exit)
+        cash, trade = _finish_trade(
+            dates, position, decision, round_trip_cost_bps, fee
+        )
+        trades.append(trade)
+        equity_curve.append(cash)
+        position = None
         index += 1
 
     return {
