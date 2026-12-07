@@ -20,13 +20,21 @@ import time
 from typing import Any
 from urllib.parse import urlencode
 
+from scripts.m14_daily_time import (
+    DAY_SECONDS,
+    MAX_DAILY_INTERVAL_SECONDS,
+    MIN_DAILY_INTERVAL_SECONDS,
+    daily_gap_records,
+    missing_daily_intervals,
+    observed_history_days,
+)
+
 ENDPOINT_HOST = "apiv2.nobitex.ir"
 ENDPOINT_PATH = "/market/udf/history"
 SCHEMA_VERSION = "alix.m14.nobitex-daily-dataset.v1"
 SYMBOLS = ("ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT")
 START_TIMESTAMP = 1_635_712_200
 END_TIMESTAMP = 1_750_192_200
-DAY_SECONDS = 86_400
 MIN_HISTORY_DAYS = 730
 WINDOW_DAYS = 350
 MAX_RESPONSE_CANDLES = 500
@@ -183,20 +191,14 @@ def _fetch_daily_chunk(
 def _validate_daily_grid(symbol: str, rows: list[dict[str, Any]]) -> None:
     timestamps = [int(row["timestamp"]) for row in rows]
     for prior, current in zip(timestamps, timestamps[1:]):
-        delta = current - prior
-        if delta <= 0:
+        if current <= prior:
             raise ValueError(
                 f"m14_daily_timestamp_grid_invalid:{symbol}:"
-                f"non_monotonic:prior={prior}:current={current}:delta_seconds={delta}"
+                f"non_monotonic:prior={prior}:current={current}:"
+                f"delta_seconds={current - prior}"
             )
-        if delta % DAY_SECONDS:
-            prior_utc = datetime.fromtimestamp(prior, timezone.utc).isoformat()
-            current_utc = datetime.fromtimestamp(current, timezone.utc).isoformat()
-            raise ValueError(
-                f"m14_daily_timestamp_grid_invalid:{symbol}:"
-                f"prior={prior}:current={current}:delta_seconds={delta}:"
-                f"prior_utc={prior_utc}:current_utc={current_utc}"
-            )
+    # Positive intervals outside 23–25 hours are retained and explicitly
+    # recorded as daily gaps in the symbol manifest; they are not fabricated.
 
 
 def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -238,10 +240,7 @@ def _write_symbol_csv(csv_path: Path, rows: list[dict[str, Any]]) -> None:
 
 def _missing_interval_count(rows: list[dict[str, Any]]) -> int:
     timestamps = [int(row["timestamp"]) for row in rows]
-    return sum(
-        max(0, (right - left) // DAY_SECONDS - 1)
-        for left, right in zip(timestamps, timestamps[1:])
-    )
+    return missing_daily_intervals(timestamps)
 
 
 def _symbol_manifest(
@@ -256,11 +255,8 @@ def _symbol_manifest(
     missing: int,
 ) -> dict[str, Any]:
     csv_path = output_dir / f"{symbol.lower()}_1d.csv"
-    history_days = (
-        int((int(rows[-1]["timestamp"]) - int(rows[0]["timestamp"])) // DAY_SECONDS + 1)
-        if rows
-        else 0
-    )
+    timestamps = [int(row["timestamp"]) for row in rows]
+    history_days = observed_history_days(timestamps)
     last_timestamp = int(rows[-1]["timestamp"]) if rows else None
     last_close_timestamp = (
         last_timestamp + DAY_SECONDS if last_timestamp is not None else None
@@ -271,6 +267,8 @@ def _symbol_manifest(
         "endpoint": ENDPOINT_PATH,
         "resolution": "D",
         "interval_seconds": DAY_SECONDS,
+        "daily_interval_min_seconds": MIN_DAILY_INTERVAL_SECONDS,
+        "daily_interval_max_seconds": MAX_DAILY_INTERVAL_SECONDS,
         "symbol": symbol,
         "market_type": "Spot",
         "quote_currency": "USDT",
@@ -290,6 +288,7 @@ def _symbol_manifest(
         "minimum_history_days": MIN_HISTORY_DAYS,
         "minimum_two_year_history_met": history_days >= MIN_HISTORY_DAYS,
         "missing_daily_intervals": missing,
+        "daily_gaps": daily_gap_records(timestamps),
         "request_errors": errors,
         "csv_file": csv_path.name,
         "csv_sha256": digest,
@@ -364,6 +363,12 @@ def run_capture(output_dir: Path, commit_sha: str) -> dict[str, Any]:
         "requested_start_utc": "2021-10-31T20:30:00Z",
         "requested_end_utc": "2025-06-17T20:30:00Z",
         "minimum_history_days_per_symbol": MIN_HISTORY_DAYS,
+        "daily_interval_min_seconds": MIN_DAILY_INTERVAL_SECONDS,
+        "daily_interval_max_seconds": MAX_DAILY_INTERVAL_SECONDS,
+        "gap_policy": (
+            "retain raw candles; accept adjacent 23-25 hour daily intervals; "
+            "record intervals outside that band as gaps; never interpolate"
+        ),
         "symbol_count": len(SYMBOLS),
         "symbols": symbol_manifests,
         "capture_status": (
