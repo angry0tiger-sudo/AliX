@@ -10,3 +10,5 @@ Champion=null; order_permission=false; trading_authorization=NO-GO.
 Retry after fixing the evaluator shell command to pass all preregistered arguments explicitly.
 
 Retry after aligning the evaluator minimum-history key with ADR-094: data.minimum_history_days_per_altcoin=730; add regression tests.
+
+Retry after Ruff format-only whitespace correction in the new ADR-094 history-key regression test.
