@@ -9,8 +9,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from numpy.typing import NDArray
 
 import numpy as np
 import pandas as pd
@@ -56,54 +59,18 @@ def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def _verify_locked_inputs() -> tuple[dict[str, Any], str, str]:
-    """Fail closed unless the preregistration and preserved source are exact."""
-    config_bytes = CONFIG_PATH.read_bytes()
-    config_sha256 = _sha256_bytes(config_bytes)
-    if config_sha256 != EXPECTED_CONFIG_SHA256:
-        raise RuntimeError("m10_preregistration_sha256_mismatch")
+def _read_json_object(path: Path, error_code: str) -> dict[str, Any]:
+    raw: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise RuntimeError(error_code)
+    return raw
 
-    raw_config: object = json.loads(config_bytes)
-    if not isinstance(raw_config, dict):
-        raise RuntimeError("m10_preregistration_not_object")
-    config = raw_config
-    if config.get("trial_id") != TRIAL_ID or config.get("status") != (
-        "LOCKED_PREREGISTERED_NOT_YET_EVALUATED"
-    ):
-        raise RuntimeError("m10_preregistration_identity_or_status_invalid")
 
-    data_bytes = DATA_PATH.read_bytes()
-    data_sha256 = _sha256_bytes(data_bytes)
-    if data_sha256 != EXPECTED_DATA_SHA256:
-        raise RuntimeError("m10_source_csv_sha256_mismatch")
-
-    manifest_bytes = MANIFEST_PATH.read_bytes()
-    manifest_sha256 = _sha256_bytes(manifest_bytes)
-    raw_manifest: object = json.loads(manifest_bytes)
-    if not isinstance(raw_manifest, dict):
-        raise RuntimeError("m10_source_manifest_not_object")
-    manifest = raw_manifest
-
-    required_manifest_values: dict[str, Any] = {
-        "dataset_window": "PRE_HACK_NOBITEX_ONLY",
-        "csv_sha256": EXPECTED_DATA_SHA256,
-        "row_count": EXPECTED_SOURCE_ROWS,
-        "missing_intervals": 0,
-        "public_api_only": True,
-        "private_api_calls": 0,
-        "real_order_attempts": 0,
-        "trading_authorization": "NO-GO",
-        "start_utc": EXPECTED_SOURCE_START,
-        "end_utc": EXPECTED_SOURCE_END,
-    }
-    for key, expected in required_manifest_values.items():
-        if manifest.get(key) != expected:
-            raise RuntimeError(f"m10_source_manifest_contract_invalid:{key}")
-
+def _validate_safety_contract(config: dict[str, Any]) -> None:
     safety = config.get("scope_and_safety")
     if not isinstance(safety, dict):
         raise RuntimeError("m10_safety_contract_missing")
-    expected_safety: dict[str, Any] = {
+    expected: dict[str, Any] = {
         "new_capture": False,
         "paid_services_or_data": False,
         "network_market_data_fetch_during_evaluation": False,
@@ -117,33 +84,70 @@ def _verify_locked_inputs() -> tuple[dict[str, Any], str, str]:
         "trading_authorization": "NO-GO",
         "main_branch_modification": False,
     }
-    if any(safety.get(key) != value for key, value in expected_safety.items()):
-        raise RuntimeError("m10_safety_contract_invalid")
+    invalid = [key for key, value in expected.items() if safety.get(key) != value]
+    if invalid:
+        raise RuntimeError("m10_safety_contract_invalid:" + ",".join(invalid))
 
+
+def _validate_source_manifest(manifest: dict[str, Any]) -> None:
+    expected: dict[str, Any] = {
+        "dataset_window": "PRE_HACK_NOBITEX_ONLY",
+        "csv_sha256": EXPECTED_DATA_SHA256,
+        "row_count": EXPECTED_SOURCE_ROWS,
+        "missing_intervals": 0,
+        "public_api_only": True,
+        "private_api_calls": 0,
+        "real_order_attempts": 0,
+        "trading_authorization": "NO-GO",
+        "start_utc": EXPECTED_SOURCE_START,
+        "end_utc": EXPECTED_SOURCE_END,
+    }
+    invalid = [key for key, value in expected.items() if manifest.get(key) != value]
+    if invalid:
+        raise RuntimeError("m10_source_manifest_contract_invalid:" + ",".join(invalid))
+
+
+def _verify_locked_inputs() -> tuple[dict[str, Any], str, str]:
+    """Fail closed unless preregistration and preserved source commitments match."""
+    config_bytes = CONFIG_PATH.read_bytes()
+    config_sha256 = _sha256_bytes(config_bytes)
+    if config_sha256 != EXPECTED_CONFIG_SHA256:
+        raise RuntimeError("m10_preregistration_sha256_mismatch")
+    config = _read_json_object(CONFIG_PATH, "m10_preregistration_not_object")
+    if config.get("trial_id") != TRIAL_ID or config.get("status") != (
+        "LOCKED_PREREGISTERED_NOT_YET_EVALUATED"
+    ):
+        raise RuntimeError("m10_preregistration_identity_or_status_invalid")
+    _validate_safety_contract(config)
+
+    data_sha256 = _sha256_bytes(DATA_PATH.read_bytes())
+    if data_sha256 != EXPECTED_DATA_SHA256:
+        raise RuntimeError("m10_source_csv_sha256_mismatch")
+    manifest_bytes = MANIFEST_PATH.read_bytes()
+    manifest_sha256 = _sha256_bytes(manifest_bytes)
+    manifest = _read_json_object(MANIFEST_PATH, "m10_source_manifest_not_object")
+    _validate_source_manifest(manifest)
     return config, config_sha256, manifest_sha256
 
 
-def load_locked_source_frame() -> tuple[pd.DataFrame, dict[str, Any], str]:
-    """Load only the hash-pinned Nobitex pre-hack BTCUSDT OHLCV file."""
-    _, _, manifest_sha256 = _verify_locked_inputs()
-    frame = pd.read_csv(DATA_PATH)
+def _validate_source_timestamps(frame: pd.DataFrame) -> pd.Series:
     if list(frame.columns) != OHLCV_COLUMNS or len(frame) != EXPECTED_SOURCE_ROWS:
         raise RuntimeError("m10_source_schema_or_row_count_invalid")
-
     timestamps = pd.to_datetime(frame["date"], utc=True, errors="raise")
     if timestamps.isna().any() or timestamps.duplicated().any():
         raise RuntimeError("m10_source_timestamps_invalid")
     if not bool((timestamps.diff().dropna() == pd.Timedelta(hours=1)).all()):
         raise RuntimeError("m10_source_hourly_grid_invalid")
-    if timestamps.iloc[0].isoformat().replace("+00:00", "Z") != EXPECTED_SOURCE_START:
-        raise RuntimeError("m10_source_start_timestamp_mismatch")
-    if timestamps.iloc[-1].isoformat().replace("+00:00", "Z") != EXPECTED_SOURCE_END:
-        raise RuntimeError("m10_source_end_timestamp_mismatch")
+    start_text = timestamps.iloc[0].isoformat().replace("+00:00", "Z")
+    end_text = timestamps.iloc[-1].isoformat().replace("+00:00", "Z")
+    if start_text != EXPECTED_SOURCE_START or end_text != EXPECTED_SOURCE_END:
+        raise RuntimeError("m10_source_timestamp_bounds_mismatch")
+    return timestamps
 
-    frame["date"] = timestamps
+
+def _validate_source_values(frame: pd.DataFrame) -> None:
     for column in ("open", "high", "low", "close", "volume"):
         frame[column] = pd.to_numeric(frame[column], errors="raise")
-
     values = frame[["open", "high", "low", "close", "volume"]].to_numpy(
         dtype=np.float64
     )
@@ -159,43 +163,30 @@ def load_locked_source_frame() -> tuple[pd.DataFrame, dict[str, Any], str]:
     ):
         raise RuntimeError("m10_source_ohlc_invariant_failed")
 
-    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+def load_locked_source_frame() -> tuple[pd.DataFrame, dict[str, Any], str]:
+    """Load only the hash-pinned Nobitex pre-hack BTCUSDT OHLCV file."""
+    _, _, manifest_sha256 = _verify_locked_inputs()
+    frame = pd.read_csv(DATA_PATH)
+    frame["date"] = _validate_source_timestamps(frame)
+    _validate_source_values(frame)
+    manifest = _read_json_object(MANIFEST_PATH, "m10_source_manifest_not_object")
     return frame.reset_index(drop=True), manifest, manifest_sha256
 
 
-def resample_hourly_to_4h(frame: pd.DataFrame) -> pd.DataFrame:
-    """Aggregate strict sequential 1h rows into 4h bars; discard partial tail."""
+def _validate_hourly_source_for_resampling(frame: pd.DataFrame) -> None:
     if list(frame.columns) != OHLCV_COLUMNS:
         raise ValueError("m10_hourly_schema_invalid")
     if len(frame) < AGGREGATION_HOURS:
         raise ValueError("m10_hourly_history_too_short")
-
     timestamps = pd.to_datetime(frame["date"], utc=True, errors="raise")
     if timestamps.isna().any() or not bool(
         (timestamps.diff().dropna() == pd.Timedelta(hours=SOURCE_INTERVAL_HOURS)).all()
     ):
         raise ValueError("m10_hourly_gap_or_irregular_interval")
 
-    usable_rows = (len(frame) // AGGREGATION_HOURS) * AGGREGATION_HOURS
-    if usable_rows == 0:
-        raise ValueError("m10_no_complete_4h_groups")
 
-    source = frame.iloc[:usable_rows].copy()
-    source["group_id"] = np.arange(usable_rows, dtype=np.int64) // AGGREGATION_HOURS
-    result = (
-        source.groupby("group_id", sort=True)
-        .agg(
-            date=("date", "last"),
-            open=("open", "first"),
-            high=("high", "max"),
-            low=("low", "min"),
-            close=("close", "last"),
-            volume=("volume", "sum"),
-        )
-        .reset_index(drop=True)
-    )
-    result["date"] = pd.to_datetime(result["date"], utc=True) + pd.Timedelta(hours=1)
-
+def _validate_4h_aggregates(result: pd.DataFrame) -> None:
     values = result[["open", "high", "low", "close"]].to_numpy(dtype=np.float64)
     if not np.isfinite(values).all():
         raise ValueError("m10_resampled_ohlc_non_finite")
@@ -211,7 +202,37 @@ def resample_hourly_to_4h(frame: pd.DataFrame) -> pd.DataFrame:
         (result["date"].diff().dropna() == pd.Timedelta(hours=AGGREGATION_HOURS)).all()
     ):
         raise ValueError("m10_resampled_4h_grid_invalid")
+
+
+def _aggregate_complete_4h_groups(
+    frame: pd.DataFrame, usable_rows: int
+) -> pd.DataFrame:
+    source = frame.iloc[:usable_rows].copy()
+    source["group_id"] = np.arange(usable_rows, dtype=np.int64) // AGGREGATION_HOURS
+    result = (
+        source.groupby("group_id", sort=True)
+        .agg(
+            date=("date", "last"),
+            open=("open", "first"),
+            high=("high", "max"),
+            low=("low", "min"),
+            close=("close", "last"),
+            volume=("volume", "sum"),
+        )
+        .reset_index(drop=True)
+    )
+    result["date"] = pd.to_datetime(result["date"], utc=True) + pd.Timedelta(hours=1)
+    _validate_4h_aggregates(result)
     return result
+
+
+def resample_hourly_to_4h(frame: pd.DataFrame) -> pd.DataFrame:
+    """Aggregate sequential 1h rows into 4h bars; discard partial tail."""
+    _validate_hourly_source_for_resampling(frame)
+    usable_rows = (len(frame) // AGGREGATION_HOURS) * AGGREGATION_HOURS
+    if usable_rows == 0:
+        raise ValueError("m10_no_complete_4h_groups")
+    return _aggregate_complete_4h_groups(frame, usable_rows)
 
 
 def add_donchian_atr_indicators(frame: pd.DataFrame) -> pd.DataFrame:
@@ -318,6 +339,204 @@ def _max_drawdown_percent(equity_values: list[float]) -> float:
     return float(maximum)
 
 
+@dataclass(frozen=True)
+class ReplayArrays:
+    opened: NDArray[Any]
+    high: NDArray[Any]
+    low: NDArray[Any]
+    close: NDArray[Any]
+    atr: NDArray[Any]
+    entry_signals: NDArray[Any]
+    opposite_signals: NDArray[Any]
+    dates: pd.Series
+
+
+@dataclass(frozen=True)
+class EntryParameters:
+    signal_index: int
+    entry_index: int
+    entry_price: float
+    signal_atr: float
+    stop_price: float
+    target_price: float
+
+
+def _build_replay_arrays(data: pd.DataFrame) -> ReplayArrays:
+    return ReplayArrays(
+        opened=data["open"].to_numpy(dtype=np.float64),
+        high=data["high"].to_numpy(dtype=np.float64),
+        low=data["low"].to_numpy(dtype=np.float64),
+        close=data["close"].to_numpy(dtype=np.float64),
+        atr=data["atr_14"].to_numpy(dtype=np.float64),
+        entry_signals=data["entry_signal"].to_numpy(dtype=bool),
+        opposite_signals=data["opposite_breakout"].to_numpy(dtype=bool),
+        dates=pd.to_datetime(data["date"], utc=True),
+    )
+
+
+def _validate_fold_request(
+    row_count: int,
+    start_index: int,
+    end_index: int,
+    round_trip_cost_bps: float,
+    initial_equity: float,
+) -> None:
+    if not 0 <= start_index < end_index <= row_count:
+        raise ValueError("m10_fold_indices_invalid")
+    if round_trip_cost_bps not in COST_SCENARIOS_BPS:
+        raise ValueError("m10_unregistered_cost_scenario")
+    if initial_equity <= 0.0 or not np.isfinite(initial_equity):
+        raise ValueError("m10_initial_equity_invalid")
+
+
+def _entry_parameters(
+    arrays: ReplayArrays, signal_index: int, end_index: int
+) -> EntryParameters | None:
+    if signal_index + 1 >= end_index:
+        return None
+    signal_atr = float(arrays.atr[signal_index])
+    entry_index = signal_index + 1
+    entry_price = float(arrays.opened[entry_index])
+    if (
+        not np.isfinite(signal_atr)
+        or signal_atr <= 0.0
+        or not np.isfinite(entry_price)
+        or entry_price <= 0.0
+    ):
+        return None
+    stop_price = entry_price - STOP_ATR_MULTIPLE * signal_atr
+    target_price = entry_price + TARGET_ATR_MULTIPLE * signal_atr
+    if stop_price <= 0.0 or not np.isfinite(target_price):
+        return None
+    return EntryParameters(
+        signal_index=signal_index,
+        entry_index=entry_index,
+        entry_price=entry_price,
+        signal_atr=signal_atr,
+        stop_price=stop_price,
+        target_price=target_price,
+    )
+
+
+def _find_trade_exit(
+    arrays: ReplayArrays,
+    entry: EntryParameters,
+    end_index: int,
+) -> tuple[int, float, str]:
+    final_index = end_index - 1
+    for bar_index in range(entry.entry_index, end_index):
+        barrier_exit = resolve_intrabar_exit(
+            float(arrays.opened[bar_index]),
+            float(arrays.high[bar_index]),
+            float(arrays.low[bar_index]),
+            entry.stop_price,
+            entry.target_price,
+        )
+        if barrier_exit is not None:
+            return bar_index, barrier_exit[0], barrier_exit[1]
+        if bool(arrays.opposite_signals[bar_index]):
+            if bar_index + 1 < end_index:
+                return (
+                    bar_index + 1,
+                    float(arrays.opened[bar_index + 1]),
+                    "donchian_10_exit_next_open",
+                )
+            return (
+                bar_index,
+                float(arrays.close[bar_index]),
+                "donchian_10_exit_fold_close",
+            )
+    return final_index, float(arrays.close[final_index]), "fold_end_liquidation"
+
+
+def _mark_trade_equity_curve(
+    arrays: ReplayArrays,
+    entry: EntryParameters,
+    exit_index: int,
+    exit_price: float,
+    quantity: float,
+    half_side_cost: float,
+) -> list[float]:
+    marked_values: list[float] = []
+    for mark_index in range(entry.entry_index, exit_index + 1):
+        if mark_index == exit_index:
+            marked_equity = quantity * exit_price * (1.0 - half_side_cost)
+        else:
+            marked_equity = quantity * float(arrays.close[mark_index])
+        if not np.isfinite(marked_equity) or marked_equity <= 0.0:
+            raise RuntimeError("m10_mark_to_market_equity_invalid")
+        marked_values.append(float(marked_equity))
+    return marked_values
+
+
+def _build_trade_record(
+    arrays: ReplayArrays,
+    entry: EntryParameters,
+    exit_index: int,
+    exit_price: float,
+    exit_reason: str,
+    round_trip_cost_bps: float,
+    net_pnl: float,
+    net_return: float,
+    fold_id: str,
+) -> dict[str, Any]:
+    return {
+        "fold_id": fold_id,
+        "signal_bar_close_utc": arrays.dates.iloc[entry.signal_index].isoformat(),
+        "entry_bar_close_utc": arrays.dates.iloc[entry.entry_index].isoformat(),
+        "entry_price": entry.entry_price,
+        "exit_bar_close_utc": arrays.dates.iloc[exit_index].isoformat(),
+        "exit_price": exit_price,
+        "atr14_at_signal": entry.signal_atr,
+        "stop_price": entry.stop_price,
+        "target_price": entry.target_price,
+        "exit_reason": exit_reason,
+        "round_trip_cost_bps": round_trip_cost_bps,
+        "net_return": net_return,
+        "net_pnl_usdt": net_pnl,
+    }
+
+
+def _simulate_one_trade(
+    arrays: ReplayArrays,
+    *,
+    fold_id: str,
+    entry: EntryParameters,
+    end_index: int,
+    round_trip_cost_bps: float,
+    half_side_cost: float,
+    equity_before_entry: float,
+) -> tuple[dict[str, Any], int, list[float], float]:
+    quantity = equity_before_entry / (entry.entry_price * (1.0 + half_side_cost))
+    exit_index, exit_price, exit_reason = _find_trade_exit(
+        arrays, entry, end_index
+    )
+    marked_values = _mark_trade_equity_curve(
+        arrays,
+        entry,
+        exit_index,
+        exit_price,
+        quantity,
+        half_side_cost,
+    )
+    equity_after_exit = quantity * exit_price * (1.0 - half_side_cost)
+    net_pnl = equity_after_exit - equity_before_entry
+    if not np.isfinite(net_pnl) or equity_after_exit <= 0.0:
+        raise RuntimeError("m10_trade_pnl_invalid")
+    trade = _build_trade_record(
+        arrays,
+        entry,
+        exit_index,
+        exit_price,
+        exit_reason,
+        round_trip_cost_bps,
+        float(net_pnl),
+        float(equity_after_exit / equity_before_entry - 1.0),
+        fold_id,
+    )
+    return trade, exit_index, marked_values, float(equity_after_exit)
+
+
 def simulate_fold(
     data: pd.DataFrame,
     *,
@@ -328,115 +547,37 @@ def simulate_fold(
     initial_equity: float,
 ) -> dict[str, Any]:
     """Replay one OOS fold with one sequential, fully funded long position at most."""
-    if not 0 <= start_index < end_index <= len(data):
-        raise ValueError("m10_fold_indices_invalid")
-    if round_trip_cost_bps not in COST_SCENARIOS_BPS:
-        raise ValueError("m10_unregistered_cost_scenario")
-    if initial_equity <= 0.0 or not np.isfinite(initial_equity):
-        raise ValueError("m10_initial_equity_invalid")
-
+    _validate_fold_request(
+        len(data), start_index, end_index, round_trip_cost_bps, initial_equity
+    )
+    arrays = _build_replay_arrays(data)
     half_side_cost = (round_trip_cost_bps / 2.0) / 10_000.0
-    opened = data["open"].to_numpy(dtype=np.float64)
-    high = data["high"].to_numpy(dtype=np.float64)
-    low = data["low"].to_numpy(dtype=np.float64)
-    close = data["close"].to_numpy(dtype=np.float64)
-    atr = data["atr_14"].to_numpy(dtype=np.float64)
-    entry_signals = data["entry_signal"].to_numpy(dtype=bool)
-    opposite_signals = data["opposite_breakout"].to_numpy(dtype=bool)
-    dates = pd.to_datetime(data["date"], utc=True)
-
     equity = float(initial_equity)
     trades: list[dict[str, Any]] = []
     equity_curve = [equity]
     index = start_index
 
     while index < end_index:
-        if not bool(entry_signals[index]) or index + 1 >= end_index:
-            equity_curve.append(equity)
-            index += 1
-            continue
-
-        signal_atr = float(atr[index])
-        entry_index = index + 1
-        entry_price = float(opened[entry_index])
-        if (
-            not np.isfinite(signal_atr)
-            or signal_atr <= 0.0
-            or not np.isfinite(entry_price)
-            or entry_price <= 0.0
-        ):
-            equity_curve.append(equity)
-            index += 1
-            continue
-
-        stop_price = entry_price - STOP_ATR_MULTIPLE * signal_atr
-        target_price = entry_price + TARGET_ATR_MULTIPLE * signal_atr
-        if stop_price <= 0.0 or not np.isfinite(target_price):
-            equity_curve.append(equity)
-            index += 1
-            continue
-
-        equity_before_entry = equity
-        quantity = equity_before_entry / (entry_price * (1.0 + half_side_cost))
-        exit_index = end_index - 1
-        exit_price = float(close[exit_index])
-        exit_reason = "fold_end_liquidation"
-
-        for bar_index in range(entry_index, end_index):
-            barrier_exit = resolve_intrabar_exit(
-                float(opened[bar_index]),
-                float(high[bar_index]),
-                float(low[bar_index]),
-                stop_price,
-                target_price,
-            )
-            if barrier_exit is not None:
-                exit_price, exit_reason = barrier_exit
-                exit_index = bar_index
-                break
-
-            if bool(opposite_signals[bar_index]):
-                if bar_index + 1 < end_index:
-                    exit_index = bar_index + 1
-                    exit_price = float(opened[exit_index])
-                    exit_reason = "donchian_10_exit_next_open"
-                else:
-                    exit_index = bar_index
-                    exit_price = float(close[bar_index])
-                    exit_reason = "donchian_10_exit_fold_close"
-                break
-
-        for mark_index in range(entry_index, exit_index + 1):
-            if mark_index == exit_index:
-                marked_equity = quantity * exit_price * (1.0 - half_side_cost)
-            else:
-                marked_equity = quantity * float(close[mark_index])
-            if not np.isfinite(marked_equity) or marked_equity <= 0.0:
-                raise RuntimeError("m10_mark_to_market_equity_invalid")
-            equity_curve.append(marked_equity)
-
-        equity_after_exit = quantity * exit_price * (1.0 - half_side_cost)
-        net_pnl = equity_after_exit - equity_before_entry
-        if not np.isfinite(net_pnl) or equity_after_exit <= 0.0:
-            raise RuntimeError("m10_trade_pnl_invalid")
-        trades.append(
-            {
-                "fold_id": fold_id,
-                "signal_bar_close_utc": dates.iloc[index].isoformat(),
-                "entry_bar_close_utc": dates.iloc[entry_index].isoformat(),
-                "entry_price": entry_price,
-                "exit_bar_close_utc": dates.iloc[exit_index].isoformat(),
-                "exit_price": exit_price,
-                "atr14_at_signal": signal_atr,
-                "stop_price": stop_price,
-                "target_price": target_price,
-                "exit_reason": exit_reason,
-                "round_trip_cost_bps": round_trip_cost_bps,
-                "net_return": float(equity_after_exit / equity_before_entry - 1.0),
-                "net_pnl_usdt": float(net_pnl),
-            }
+        entry = (
+            _entry_parameters(arrays, index, end_index)
+            if bool(arrays.entry_signals[index])
+            else None
         )
-        equity = equity_after_exit
+        if entry is None:
+            equity_curve.append(equity)
+            index += 1
+            continue
+        trade, exit_index, marked_values, equity = _simulate_one_trade(
+            arrays,
+            fold_id=fold_id,
+            entry=entry,
+            end_index=end_index,
+            round_trip_cost_bps=round_trip_cost_bps,
+            half_side_cost=half_side_cost,
+            equity_before_entry=equity,
+        )
+        trades.append(trade)
+        equity_curve.extend(marked_values)
         index = max(exit_index, index + 1)
 
     starting_equity = float(initial_equity)
@@ -447,8 +588,8 @@ def simulate_fold(
         "fold_id": fold_id,
         "start_index": start_index,
         "end_index_exclusive": end_index,
-        "start_utc": dates.iloc[start_index].isoformat(),
-        "end_utc": dates.iloc[end_index - 1].isoformat(),
+        "start_utc": arrays.dates.iloc[start_index].isoformat(),
+        "end_utc": arrays.dates.iloc[end_index - 1].isoformat(),
         "starting_equity_usdt": starting_equity,
         "ending_equity_usdt": float(equity),
         "net_pnl_usdt": net_pnl_total,
