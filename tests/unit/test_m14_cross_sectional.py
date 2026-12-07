@@ -158,7 +158,6 @@ def test_feature_and_execution_windows_reject_large_daily_gaps() -> None:
     assert not _has_daily_window(timestamps, 0, 3)
 
 
-
 def test_minimum_history_reads_the_registered_adr094_key() -> None:
     _validate_minimum_history_registration(
         {"data": {"minimum_history_days_per_altcoin": 730}}
