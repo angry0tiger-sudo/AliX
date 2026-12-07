@@ -458,12 +458,9 @@ def _position_from_signal(
     )
 
 
-def _mark_open_position(
-    position: Position, close_price: float, fee: float
-) -> float:
+def _mark_open_position(position: Position, close_price: float, fee: float) -> float:
     return float(
-        position.cash_after_entry
-        + position.quantity * close_price * (1.0 - fee)
+        position.cash_after_entry + position.quantity * close_price * (1.0 - fee)
     )
 
 
@@ -484,9 +481,7 @@ def _position_exit_decision(
     if stop_exit is not None:
         return ExitDecision(index, stop_exit[0], stop_exit[1], None)
     if index == end_index - 1:
-        return ExitDecision(
-            index, float(close[index]), "fold_end_liquidation", None
-        )
+        return ExitDecision(index, float(close[index]), "fold_end_liquidation", None)
     if bool(bollinger_exits[index]) or bool(rsi_exits[index]):
         reason = (
             "bollinger_middle_next_open"
