@@ -184,8 +184,19 @@ def _validate_daily_grid(symbol: str, rows: list[dict[str, Any]]) -> None:
     timestamps = [int(row["timestamp"]) for row in rows]
     for prior, current in zip(timestamps, timestamps[1:]):
         delta = current - prior
-        if delta <= 0 or delta % DAY_SECONDS:
-            raise ValueError(f"m14_daily_timestamp_grid_invalid:{symbol}")
+        if delta <= 0:
+            raise ValueError(
+                f"m14_daily_timestamp_grid_invalid:{symbol}:"
+                f"non_monotonic:prior={prior}:current={current}:delta_seconds={delta}"
+            )
+        if delta % DAY_SECONDS:
+            prior_utc = datetime.fromtimestamp(prior, timezone.utc).isoformat()
+            current_utc = datetime.fromtimestamp(current, timezone.utc).isoformat()
+            raise ValueError(
+                f"m14_daily_timestamp_grid_invalid:{symbol}:"
+                f"prior={prior}:current={current}:delta_seconds={delta}:"
+                f"prior_utc={prior_utc}:current_utc={current_utc}"
+            )
 
 
 def fetch_symbol(symbol: str) -> tuple[list[dict[str, Any]], list[str]]:
