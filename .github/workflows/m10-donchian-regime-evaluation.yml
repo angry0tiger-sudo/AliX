@@ -1,0 +1,171 @@
+name: M10 Donchian ATR Regime Economic Evaluation
+
+on:
+  push:
+    branches:
+      - research/nobitex-hf-strategy
+    paths:
+      - config/m10/donchian_regime_preregistration.json
+      - scripts/run_m10_donchian_regime.py
+      - tests/unit/test_m10_donchian_regime.py
+      - .github/workflows/m10-donchian-regime-evaluation.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: alix-m10-donchian-regime-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  m10-donchian-regime:
+    if: github.ref == 'refs/heads/research/nobitex-hf-strategy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ALIX_ENV: paper
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      ALIX_REPORTING_ENABLED: "false"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Require Standard CI success for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          target_sha = os.environ["TARGET_SHA"]
+          target_branch = os.environ["TARGET_BRANCH"]
+          token = os.environ["GH_TOKEN"]
+          expected_branch = "research/nobitex-hf-strategy"
+          if target_branch != expected_branch:
+              raise SystemExit("m10_unsupported_branch:" + target_branch)
+
+          url = (
+              f"https://api.github.com/repos/{repository}/actions/workflows/ci.yml/runs"
+              f"?head_sha={target_sha}&per_page=100"
+          )
+          deadline = time.monotonic() + 85 * 60
+          while time.monotonic() < deadline:
+              request = Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              with urlopen(request, timeout=20) as response:
+                  payload = json.load(response)
+
+              matches = [
+                  run for run in payload.get("workflow_runs", [])
+                  if run.get("head_sha") == target_sha
+                  and run.get("head_branch") == expected_branch
+                  and run.get("event") == "push"
+              ]
+              if matches:
+                  latest = max(
+                      matches,
+                      key=lambda item: (
+                          item.get("run_number", 0),
+                          item.get("run_attempt", 0),
+                      ),
+                  )
+                  if latest.get("status") == "completed":
+                      if latest.get("conclusion") != "success":
+                          raise SystemExit(
+                              "m10_exact_sha_ci_not_green:"
+                              + str(latest.get("conclusion"))
+                          )
+                      print(json.dumps({
+                          "gate": "PASS",
+                          "target_sha": target_sha,
+                          "ci_run_id": latest.get("id"),
+                          "ci_run_url": latest.get("html_url"),
+                          "ci_conclusion": latest.get("conclusion"),
+                      }, sort_keys=True))
+                      break
+              time.sleep(20)
+          else:
+              raise SystemExit("m10_exact_sha_ci_gate_timeout:" + target_sha)
+          PY
+
+      - name: Checkout the exact evaluated commit without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned offline research dependencies
+        run: |
+          python -m pip install pip==25.2
+          python -m pip install numpy==2.5.4 pandas==2.3.3 pytest==9.0.3
+
+      - name: Assert frozen M10 scope and fail-closed safety
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "${{ github.sha }}"
+          test "$GITHUB_REF" = "refs/heads/research/nobitex-hf-strategy"
+          test "$ALIX_DRY_RUN" = "true"
+          test "$ALIX_ALLOW_LIVE_TRADING" = "false"
+          test -f data/nobitex/prehack/nobitex-btcusdt-1h.csv
+          test ! -e data/holdout
+          test ! -e data/posthack
+          python - <<'PY'
+          from scripts.run_m10_donchian_regime import (
+              EXPECTED_CONFIG_SHA256,
+              EXPECTED_DATA_SHA256,
+              TRIAL_ID,
+              _verify_locked_inputs,
+          )
+
+          config, config_hash, _ = _verify_locked_inputs()
+          assert TRIAL_ID == "M10-DONCHIAN-REGIME-BTCUSDT-4H-01"
+          assert config_hash == EXPECTED_CONFIG_SHA256
+          assert EXPECTED_DATA_SHA256 == config["data"]["source_csv_sha256"]
+          safety = config["scope_and_safety"]
+          assert safety["new_capture"] is False
+          assert safety["network_market_data_fetch_during_evaluation"] is False
+          assert safety["private_api_calls"] == 0
+          assert safety["paper_orders"] == 0
+          assert safety["real_order_attempts"] == 0
+          assert safety["holdout_access"] is False
+          assert safety["posthack_access"] is False
+          assert safety["Champion"] is None
+          assert safety["order_permission"] is False
+          assert safety["trading_authorization"] == "NO-GO"
+          PY
+
+      - name: Run synthetic-only M10 correctness tests
+        run: pytest tests/unit/test_m10_donchian_regime.py -q
+
+      - name: Run registered M10 BTCUSDT 4h evaluation at 50 and 90 bps
+        run: |
+          python scripts/run_m10_donchian_regime.py --output artifacts/m10/m10_donchian_regime_report.json
+
+      - name: Upload M10 evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alix-m10-donchian-regime-${{ github.run_id }}
+          path: artifacts/m10/
+          if-no-files-found: warn
+          retention-days: 30
