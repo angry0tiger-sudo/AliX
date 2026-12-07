@@ -67,7 +67,7 @@ There is one candidate and one evaluation only. Parameter sweeps, calibration, t
 ## 5. Frozen implementation and integrity contract
 
 - Preregistration config: `config/m10_1/donchian_regime_optimized_preregistration.json`
-- Preregistration SHA-256: `12a7bda6b164719e6e75913b946b34cb5cf236310deabb862dc1b131b31a1be3cbbb9d5d629a292a9159015a152fecd8673326678eb44a87db0c2e0d47b5481dae5f9156cf6c85d32f73477d6d1826ca8b43d457e360b5961c4560026f196331d94ebeb10cc4a611261dc1f25815a7be70b7ed67a1513c6944f93635720dcdfdb467369eca320b7534e0d42e49c7d9bd87abb9f2c463a2fcec3fc3f327277f6d610bebf27420b49ed1fd8a33e4773594092197f61b530c95869d6342eee52e4f1107668921fba37b43ab9fb675a9f91d86305019d7cd817307fe00ff379f513f66b651a8764ab842a4b06be1c3578c15d2962a531e039f40857b7beea29bf2de`
+- Preregistration SHA-256: `12a7bda6b164719e6e75913b946b34cb5cf236310deabb862dc1b131b31a1be3`
 - Evaluation script: `scripts/run_m10_1_donchian_optimized.py`
 - Synthetic test module: `tests/unit/test_m10_1_donchian_optimized.py`
 - Evaluation workflow: `.github/workflows/m10-1-donchian-optimized-evaluation.yml`
