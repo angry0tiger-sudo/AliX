@@ -280,10 +280,7 @@ def _has_daily_window(timestamps: np.ndarray, start: int, count: int) -> bool:
     window = timestamps[start : start + count]
     if len(window) != count:
         return False
-    return all(
-        is_acceptable_daily_interval(int(delta))
-        for delta in np.diff(window)
-    )
+    return all(is_acceptable_daily_interval(int(delta)) for delta in np.diff(window))
 
 
 def _feature_values(
