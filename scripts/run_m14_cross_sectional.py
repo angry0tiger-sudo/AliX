@@ -25,6 +25,7 @@ from scripts.m14_daily_time import (
     MAX_DAILY_INTERVAL_SECONDS,
     MIN_DAILY_INTERVAL_SECONDS,
     daily_gap_records,
+    daily_step_indices,
     is_acceptable_daily_interval,
     missing_daily_intervals,
     observed_history_days,
@@ -833,12 +834,15 @@ def _build_training_panel(
 def _decision_timestamps(
     panels: Mapping[str, AssetPanel], first_common: int
 ) -> list[int]:
-    common = set.intersection(*(set(panel.features) for panel in panels.values()))
-    oos_start = first_common + 365 * DAY_SECONDS
-    eligible = [stamp for stamp in sorted(common) if stamp >= oos_start]
-    # Anchor the weekly cadence to daily observations, not UTC modulo arithmetic.
-    # This preserves seven-bar spacing when a daily candle boundary moves by 1 hour.
-    return eligible[::7]
+    common = sorted(
+        set.intersection(*(set(panel.features) for panel in panels.values()))
+    )
+    day_indices = daily_step_indices(common)
+    return [
+        stamp
+        for stamp, elapsed_days in zip(common, day_indices)
+        if elapsed_days >= 365 and elapsed_days % 7 == 0
+    ]
 
 
 def _evaluate_decision(
