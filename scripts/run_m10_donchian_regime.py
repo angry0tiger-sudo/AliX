@@ -21,8 +21,12 @@ DATA_PATH = ROOT / "data/nobitex/prehack/nobitex-btcusdt-1h.csv"
 MANIFEST_PATH = ROOT / "data/nobitex/prehack/nobitex-btcusdt-1h.manifest.json"
 
 TRIAL_ID = "M10-DONCHIAN-REGIME-BTCUSDT-4H-01"
-EXPECTED_CONFIG_SHA256 = "2511818b7edbc6c635fc98abbcdc611fb497f1c032787c4f53911edc4b0445fd"
-EXPECTED_DATA_SHA256 = "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e"
+EXPECTED_CONFIG_SHA256 = (
+    "2511818b7edbc6c635fc98abbcdc611fb497f1c032787c4f53911edc4b0445fd"
+)
+EXPECTED_DATA_SHA256 = (
+    "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e"
+)
 EXPECTED_SOURCE_ROWS = 31_801
 EXPECTED_4H_ROWS = 7_950
 EXPECTED_SOURCE_START = "2021-10-31T20:30:00Z"
@@ -248,21 +252,22 @@ def add_donchian_atr_indicators(frame: pd.DataFrame) -> pd.DataFrame:
 
     result["atr_14"] = atr_values
     result["atr_14_sma_50"] = (
-        result["atr_14"].rolling(ATR_REFERENCE_PERIOD, min_periods=ATR_REFERENCE_PERIOD)
+        result["atr_14"]
+        .rolling(ATR_REFERENCE_PERIOD, min_periods=ATR_REFERENCE_PERIOD)
         .mean()
     )
-    result["long_breakout"] = (
-        result["close"] > result["donchian_high_20"]
-    ).fillna(False)
+    result["long_breakout"] = (result["close"] > result["donchian_high_20"]).fillna(
+        False
+    )
     result["high_volatility_regime"] = (
         result["atr_14"] > result["atr_14_sma_50"]
     ).fillna(False)
     result["entry_signal"] = (
         result["long_breakout"] & result["high_volatility_regime"]
     ).fillna(False)
-    result["opposite_breakout"] = (
-        result["close"] < result["donchian_low_10"]
-    ).fillna(False)
+    result["opposite_breakout"] = (result["close"] < result["donchian_low_10"]).fillna(
+        False
+    )
     return result
 
 
@@ -288,8 +293,16 @@ def resolve_intrabar_exit(
 
 
 def _profit_factor(trades: list[dict[str, Any]]) -> float | None:
-    gains = sum(float(trade["net_pnl_usdt"]) for trade in trades if float(trade["net_pnl_usdt"]) > 0.0)
-    losses = -sum(float(trade["net_pnl_usdt"]) for trade in trades if float(trade["net_pnl_usdt"]) < 0.0)
+    gains = sum(
+        float(trade["net_pnl_usdt"])
+        for trade in trades
+        if float(trade["net_pnl_usdt"]) > 0.0
+    )
+    losses = -sum(
+        float(trade["net_pnl_usdt"])
+        for trade in trades
+        if float(trade["net_pnl_usdt"]) < 0.0
+    )
     if losses <= 0.0:
         return None
     return float(gains / losses)
@@ -629,7 +642,13 @@ def main() -> int:
         "scenarios": {
             key: {
                 metric: value[metric]
-                for metric in ("NetPF", "MaxDD_pct", "Trades", "Stable_Folds", "verdict")
+                for metric in (
+                    "NetPF",
+                    "MaxDD_pct",
+                    "Trades",
+                    "Stable_Folds",
+                    "verdict",
+                )
             }
             for key, value in report["scenarios"].items()
         },
