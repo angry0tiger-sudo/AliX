@@ -270,7 +270,9 @@ def test_main_summarizes_baseline_and_dynamic_metrics_for_both_costs(
 
     assert m13.main() == 0
     summary = json.loads(capsys.readouterr().out)
-    assert summary["scenarios"]["50"]["baseline_m10_fixed_risk"]["NetPF"] == pytest.approx(1.12)
+    assert summary["scenarios"]["50"]["baseline_m10_fixed_risk"][
+        "NetPF"
+    ] == pytest.approx(1.12)
     assert summary["scenarios"]["50"]["dynamic_risk"]["MaxDD_pct"] == pytest.approx(8.2)
     assert summary["scenarios"]["90"]["baseline_m10_fixed_risk"]["Trades"] == 130
     assert summary["scenarios"]["90"]["dynamic_risk"]["NetPF"] == pytest.approx(1.08)
