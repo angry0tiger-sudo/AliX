@@ -10,8 +10,8 @@ import pytest
 
 from scripts.run_m12_ensemble import (
     BASE_POSITION_FRACTION,
-    TARGET_ATR_MULTIPLE,
     STOP_ATR_MULTIPLE,
+    TARGET_ATR_MULTIPLE,
     _create_position,
     _rsi_column,
     _wilder_rma,
@@ -149,7 +149,9 @@ def test_m11_entry_thresholds_are_strict_and_combine_all_conditions() -> None:
     ]
 
 
-def test_donchian_breakout_requires_atr_filter_and_bearish_channel_is_distinct() -> None:
+def test_donchian_breakout_requires_atr_filter_and_bearish_channel_is_distinct() -> (
+    None
+):
     result = add_m12_signals(_signal_frame())
     assert result["trend_buy_signal"].tolist() == [True, True, True, True]
     assert result["trend_sell_signal"].tolist() == [False, True, False, False]
@@ -189,9 +191,8 @@ def test_position_sizing_is_fully_funded_and_capped_at_nav(
     assert position is not None
     allocation = 1_000.0 * expected_fraction
     assert position.cash_after_entry == pytest.approx(1_000.0 - allocation)
-    assert (
-        position.quantity * position.entry_price * (1.0 + 0.0025)
-        == pytest.approx(allocation)
+    assert position.quantity * position.entry_price * (1.0 + 0.0025) == pytest.approx(
+        allocation
     )
     assert position.stop_price == pytest.approx(96.0)
     assert position.target_price == pytest.approx(106.0)
@@ -216,4 +217,6 @@ def test_indicator_pipeline_is_causal_for_earlier_closed_bars() -> None:
         "trend_sell_signal",
         "mean_reversion_buy_signal",
     ):
-        pd.testing.assert_series_equal(before.loc[:178, column], after.loc[:178, column])
+        pd.testing.assert_series_equal(
+            before.loc[:178, column], after.loc[:178, column]
+        )

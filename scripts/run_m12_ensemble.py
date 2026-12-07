@@ -264,17 +264,16 @@ def resample_hourly_to_4h(frame: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("m12_hourly_schema_or_history_invalid")
     timestamps = pd.to_datetime(frame["date"], utc=True, errors="raise")
     if timestamps.isna().any() or not bool(
-        (
-            timestamps.diff().dropna()
-            == pd.Timedelta(hours=SOURCE_INTERVAL_HOURS)
-        ).all()
+        (timestamps.diff().dropna() == pd.Timedelta(hours=SOURCE_INTERVAL_HOURS)).all()
     ):
         raise ValueError("m12_hourly_gap_or_irregular_interval")
     usable_rows = (len(frame) // AGGREGATION_HOURS) * AGGREGATION_HOURS
     if usable_rows == 0:
         raise ValueError("m12_no_complete_4h_groups")
     result = _aggregate_complete_4h_groups(frame, usable_rows)
-    _validate_4h_aggregates(result) if len(result) == EXPECTED_4H_ROWS else _validate_synthetic_4h(result)
+    _validate_4h_aggregates(result) if len(
+        result
+    ) == EXPECTED_4H_ROWS else _validate_synthetic_4h(result)
     return result.reset_index(drop=True)
 
 
@@ -408,10 +407,20 @@ def _rsi_column(close: NDArray[np.float64]) -> NDArray[np.float64]:
 
 def add_m12_signals(frame: pd.DataFrame) -> pd.DataFrame:
     required = {
-        "date", "open", "high", "low", "close", "volume",
-        "donchian_high_20", "donchian_low_10", "atr_14",
-        "atr_14_sma_50", "bollinger_middle", "bollinger_lower",
-        "rsi_14", "adx_14",
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "donchian_high_20",
+        "donchian_low_10",
+        "atr_14",
+        "atr_14_sma_50",
+        "bollinger_middle",
+        "bollinger_lower",
+        "rsi_14",
+        "adx_14",
     }
     if not required.issubset(frame.columns):
         raise ValueError("m12_signal_columns_missing")
@@ -420,9 +429,9 @@ def add_m12_signals(frame: pd.DataFrame) -> pd.DataFrame:
         (result["close"] > result["donchian_high_20"])
         & (result["atr_14"] > result["atr_14_sma_50"])
     ).fillna(False)
-    result["trend_sell_signal"] = (
-        result["close"] < result["donchian_low_10"]
-    ).fillna(False)
+    result["trend_sell_signal"] = (result["close"] < result["donchian_low_10"]).fillna(
+        False
+    )
     result["mean_reversion_buy_signal"] = (
         (result["low"] <= result["bollinger_lower"])
         & (result["rsi_14"] < RSI_ENTRY_MAXIMUM)
@@ -450,24 +459,28 @@ def add_m12_indicators(frame: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("m12_indicator_history_too_short")
     result = frame.copy().reset_index(drop=True)
     result["donchian_high_20"] = (
-        result["high"].shift(1).rolling(
-            DONCHIAN_ENTRY_PERIOD, min_periods=DONCHIAN_ENTRY_PERIOD
-        ).max()
+        result["high"]
+        .shift(1)
+        .rolling(DONCHIAN_ENTRY_PERIOD, min_periods=DONCHIAN_ENTRY_PERIOD)
+        .max()
     )
     result["donchian_low_10"] = (
-        result["low"].shift(1).rolling(
-            DONCHIAN_EXIT_PERIOD, min_periods=DONCHIAN_EXIT_PERIOD
-        ).min()
+        result["low"]
+        .shift(1)
+        .rolling(DONCHIAN_EXIT_PERIOD, min_periods=DONCHIAN_EXIT_PERIOD)
+        .min()
     )
     result = _adx_atr_columns(result)
-    result["atr_14_sma_50"] = result["atr_14"].rolling(
-        ATR_REFERENCE_PERIOD, min_periods=ATR_REFERENCE_PERIOD
-    ).mean()
+    result["atr_14_sma_50"] = (
+        result["atr_14"]
+        .rolling(ATR_REFERENCE_PERIOD, min_periods=ATR_REFERENCE_PERIOD)
+        .mean()
+    )
     close = result["close"].astype(np.float64)
     middle = close.rolling(BOLLINGER_PERIOD, min_periods=BOLLINGER_PERIOD).mean()
-    deviation = close.rolling(
-        BOLLINGER_PERIOD, min_periods=BOLLINGER_PERIOD
-    ).std(ddof=0)
+    deviation = close.rolling(BOLLINGER_PERIOD, min_periods=BOLLINGER_PERIOD).std(
+        ddof=0
+    )
     result["bollinger_middle"] = middle
     result["bollinger_upper"] = middle + BOLLINGER_STDDEV * deviation
     result["bollinger_lower"] = middle - BOLLINGER_STDDEV * deviation
@@ -561,12 +574,8 @@ def _build_replay_arrays(data: pd.DataFrame) -> ReplayArrays:
         atr=data["atr_14"].to_numpy(dtype=np.float64),
         trend_buy=data["trend_buy_signal"].to_numpy(dtype=np.bool_),
         trend_sell=data["trend_sell_signal"].to_numpy(dtype=np.bool_),
-        mean_reversion_buy=data["mean_reversion_buy_signal"].to_numpy(
-            dtype=np.bool_
-        ),
-        mean_reversion_exit=data["mean_reversion_exit_signal"].to_numpy(
-            dtype=np.bool_
-        ),
+        mean_reversion_buy=data["mean_reversion_buy_signal"].to_numpy(dtype=np.bool_),
+        mean_reversion_exit=data["mean_reversion_exit_signal"].to_numpy(dtype=np.bool_),
         dates=pd.to_datetime(data["date"], utc=True),
     )
 
@@ -602,8 +611,7 @@ def _position_from_signal(
 
 def _mark_open_position(position: Position, close_price: float, fee: float) -> float:
     return float(
-        position.cash_after_entry
-        + position.quantity * close_price * (1.0 - fee)
+        position.cash_after_entry + position.quantity * close_price * (1.0 - fee)
     )
 
 
@@ -639,9 +647,7 @@ def _position_exit_decision(
         else:
             reason = "mean_reversion_exit_next_open"
         marked = _mark_open_position(position, float(arrays.close[index]), fee)
-        return ExitDecision(
-            index + 1, float(arrays.opened[index + 1]), reason, marked
-        )
+        return ExitDecision(index + 1, float(arrays.opened[index + 1]), reason, marked)
     return None
 
 
@@ -776,9 +782,7 @@ def _fold_bounds(row_count: int) -> list[tuple[int, int]]:
     if row_count < FOLD_COUNT * 20:
         raise ValueError("m12_history_too_short_for_walk_forward")
     warmup_end = int(np.floor(row_count * WARMUP_FRACTION))
-    boundaries = np.linspace(
-        warmup_end, row_count, FOLD_COUNT + 1, dtype=np.int64
-    )
+    boundaries = np.linspace(warmup_end, row_count, FOLD_COUNT + 1, dtype=np.int64)
     return [
         (int(boundaries[index]), int(boundaries[index + 1]))
         for index in range(FOLD_COUNT)
@@ -843,9 +847,7 @@ def evaluate_cost_scenario(
         "Trades_ge_100": total_trades >= TRADES_MINIMUM,
         "MaxDD_le_15pct": max_drawdown <= MAX_DRAWDOWN_PERCENT_MAXIMUM,
     }
-    stable_folds = [
-        fold["fold_id"] for fold in folds if bool(fold["stable_fold"])
-    ]
+    stable_folds = [fold["fold_id"] for fold in folds if bool(fold["stable_fold"])]
     passed = all(gates.values())
     return {
         "NetPF": net_profit_factor,
@@ -884,9 +886,7 @@ def build_report(
         str(int(cost)): evaluate_cost_scenario(indicators, cost)
         for cost in COST_SCENARIOS_BPS
     }
-    overall_pass = all(
-        scenario["verdict"] == "PASS" for scenario in scenarios.values()
-    )
+    overall_pass = all(scenario["verdict"] == "PASS" for scenario in scenarios.values())
     warmup_rows = int(np.floor(len(four_hour_frame) * WARMUP_FRACTION))
     return {
         "schema_version": "alix.m12.ensemble-strategies-evaluation.v1",
@@ -975,9 +975,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True, help="JSON report output")
     args = parser.parse_args()
     four_hour, manifest, manifest_sha256 = load_locked_source_frame()
-    report = build_report(
-        four_hour, manifest, EXPECTED_DATA_SHA256, manifest_sha256
-    )
+    report = build_report(four_hour, manifest, EXPECTED_DATA_SHA256, manifest_sha256)
     write_report(args.output, report)
     summary = {
         "report": str(args.output),
