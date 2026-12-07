@@ -20,11 +20,20 @@ from sklearn.linear_model import Ridge  # type: ignore[import-untyped]
 from sklearn.pipeline import Pipeline  # type: ignore[import-untyped]
 from sklearn.preprocessing import StandardScaler  # type: ignore[import-untyped]
 
+from scripts.m14_daily_time import (
+    DAY_SECONDS,
+    MAX_DAILY_INTERVAL_SECONDS,
+    MIN_DAILY_INTERVAL_SECONDS,
+    daily_gap_records,
+    is_acceptable_daily_interval,
+    missing_daily_intervals,
+    observed_history_days,
+)
+
 SYMBOLS = ("ETHUSDT", "ADAUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT")
 BTC_SHA256 = "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e"
 START_TIMESTAMP = 1_635_712_200
 END_TIMESTAMP = 1_750_192_200
-DAY_SECONDS = 86_400
 WEEK_SECONDS = 7 * DAY_SECONDS
 FEATURE_COLUMNS = (
     "momentum_7d",
@@ -225,19 +234,26 @@ def _validate_asset_coverage(
         raise ValueError(f"m14_asset_candle_close_manifest_mismatch:{symbol}")
     if expected_close > END_TIMESTAMP:
         raise ValueError(f"m14_daily_candle_crosses_prehack_cutoff:{symbol}")
-    missing = sum(
-        max(0, (int(right) - int(left)) // DAY_SECONDS - 1)
-        for left, right in zip(timestamps, timestamps[1:])
-    )
+    timestamp_list = [int(stamp) for stamp in timestamps]
+    missing = missing_daily_intervals(timestamp_list)
+    gaps = daily_gap_records(timestamp_list)
     row_count = len(frame)
-    history_days = int((int(timestamps[-1]) - int(timestamps[0])) // DAY_SECONDS + 1)
+    history_days = observed_history_days(timestamp_list)
     if (
         manifest.get("row_count") != row_count
         or manifest.get("history_days") != history_days
     ):
         raise ValueError(f"m14_asset_manifest_coverage_mismatch:{symbol}")
-    if manifest.get("missing_daily_intervals") != missing:
+    if (
+        manifest.get("missing_daily_intervals") != missing
+        or manifest.get("daily_gaps") != gaps
+    ):
         raise ValueError(f"m14_asset_manifest_gap_count_mismatch:{symbol}")
+    if (
+        manifest.get("daily_interval_min_seconds") != MIN_DAILY_INTERVAL_SECONDS
+        or manifest.get("daily_interval_max_seconds") != MAX_DAILY_INTERVAL_SECONDS
+    ):
+        raise ValueError(f"m14_asset_manifest_daily_tolerance_mismatch:{symbol}")
     return row_count, history_days, int(missing)
 
 
@@ -262,7 +278,12 @@ def _validate_asset_prices(frame: pd.DataFrame, symbol: str) -> None:
 
 def _has_daily_window(timestamps: np.ndarray, start: int, count: int) -> bool:
     window = timestamps[start : start + count]
-    return len(window) == count and bool(np.all(np.diff(window) == DAY_SECONDS))
+    if len(window) != count:
+        return False
+    return all(
+        is_acceptable_daily_interval(int(delta))
+        for delta in np.diff(window)
+    )
 
 
 def _feature_values(
@@ -395,7 +416,7 @@ def _execute_selected_asset(
     frame = panel.frame
     timestamps = frame["timestamp"].to_numpy(dtype=np.int64)
     required = timestamps[index : index + 9]
-    if len(required) != 9 or not np.all(np.diff(required) == DAY_SECONDS):
+    if not _has_daily_window(required, 0, 9):
         return None
     entry_price = float(frame.iloc[index + 1]["open"])
     bars: list[dict[str, float]] = []
@@ -571,6 +592,9 @@ def _history_report(data_dir: Path, panels: Mapping[str, AssetPanel]) -> dict[st
             "history_days": panel.history_days,
             "minimum_two_year_history_met": panel.history_days >= 730,
             "missing_daily_intervals": panel.missing_daily_intervals,
+            "daily_gaps": manifest.get("daily_gaps", []),
+            "daily_interval_min_seconds": manifest.get("daily_interval_min_seconds"),
+            "daily_interval_max_seconds": manifest.get("daily_interval_max_seconds"),
             "start_timestamp": (
                 int(panel.frame.iloc[0]["timestamp"]) if panel.row_count else None
             ),
@@ -799,11 +823,10 @@ def _decision_timestamps(
 ) -> list[int]:
     common = set.intersection(*(set(panel.features) for panel in panels.values()))
     oos_start = first_common + 365 * DAY_SECONDS
-    return [
-        stamp
-        for stamp in sorted(common)
-        if stamp >= oos_start and (stamp - first_common) % WEEK_SECONDS == 0
-    ]
+    eligible = [stamp for stamp in sorted(common) if stamp >= oos_start]
+    # Anchor the weekly cadence to daily observations, not UTC modulo arithmetic.
+    # This preserves seven-bar spacing when a daily candle boundary moves by 1 hour.
+    return eligible[::7]
 
 
 def _evaluate_decision(
@@ -816,7 +839,13 @@ def _evaluate_decision(
     btc_closes: np.ndarray,
     prereg: Mapping[str, Any],
 ) -> tuple[dict[str, Any] | None, str | None, float | None]:
-    decision_time = timestamp + DAY_SECONDS
+    next_daily_opens: list[int] = []
+    for panel in panels.values():
+        index = panel.timestamp_to_index.get(timestamp)
+        if index is None or index + 1 >= panel.row_count:
+            return None, "missing_features", None
+        next_daily_opens.append(int(panel.frame.iloc[index + 1]["timestamp"]))
+    decision_time = max(next_daily_opens)
     training = _matured_training_rows(panel_training, timestamp, decision_time)
     selected, reason = _predict_top_two(
         model=model,
