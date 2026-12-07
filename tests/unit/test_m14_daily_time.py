@@ -8,6 +8,7 @@ from scripts.m14_daily_time import (
     MAX_DAILY_INTERVAL_SECONDS,
     MIN_DAILY_INTERVAL_SECONDS,
     daily_gap_records,
+    daily_step_indices,
     estimated_daily_steps,
     is_acceptable_daily_interval,
     missing_daily_intervals,
@@ -53,3 +54,16 @@ def test_duplicate_and_non_monotonic_timestamps_are_rejected(
 ) -> None:
     with pytest.raises(ValueError, match="not_monotonic"):
         missing_daily_intervals(timestamps)
+
+
+
+def test_weekly_day_indices_survive_dst_shifts_and_explicit_gaps() -> None:
+    base = 1_700_000_000
+    timestamps = [
+        base,
+        base + 82_800,  # 23-hour daily transition
+        base + 82_800 + 90_000,  # 25-hour daily transition
+        base + 82_800 + 90_000 + 172_800,  # retained two-day gap
+    ]
+
+    assert daily_step_indices(timestamps) == [0, 1, 2, 4]
