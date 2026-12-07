@@ -56,7 +56,6 @@ def test_duplicate_and_non_monotonic_timestamps_are_rejected(
         missing_daily_intervals(timestamps)
 
 
-
 def test_weekly_day_indices_survive_dst_shifts_and_explicit_gaps() -> None:
     base = 1_700_000_000
     timestamps = [
