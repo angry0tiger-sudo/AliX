@@ -6,3 +6,5 @@ Costs: 50 bps and 90 bps only.
 BTCUSDT: use existing immutable PRE-HACK hourly benchmark only; no new capture.
 No Holdout, no Post-hack, no private API, no external venues, no paper or real orders.
 Champion=null; order_permission=false; trading_authorization=NO-GO.
+
+Retry after fixing the evaluator shell command to pass all preregistered arguments explicitly.
