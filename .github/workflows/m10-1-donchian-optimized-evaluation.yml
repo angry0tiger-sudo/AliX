@@ -138,7 +138,7 @@ jobs:
           )
 
           config, config_hash, _ = _verify_locked_inputs()
-          assert TRIAL_ID == "M10.1-DONCHIAN-REGIME-BTCUSDT-4H-01"
+          assert TRIAL_ID == "M10.1-DONCHIAN-OPTIMIZED-BTCUSDT-4H-01"
           assert config_hash == EXPECTED_CONFIG_SHA256
           assert EXPECTED_DATA_SHA256 == config["data"]["source_csv_sha256"]
           safety = config["scope_and_safety"]
