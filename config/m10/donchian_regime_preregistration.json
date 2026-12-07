@@ -1,0 +1,141 @@
+{
+  "schema_version": "alix.m10.donchian-regime-preregistration.v1",
+  "trial_id": "M10-DONCHIAN-REGIME-BTCUSDT-4H-01",
+  "phase": "M10",
+  "status": "LOCKED_PREREGISTERED_NOT_YET_EVALUATED",
+  "registered_date_utc": "2026-12-07",
+  "owner_decision": "OPTION_B_DONCHIAN_BREAKOUT_WITH_ATR_VOLATILITY_REGIME_FILTER",
+  "hypothesis": "A fixed long-only Donchian(20/10) breakout on Nobitex Spot BTCUSDT, entered only when Wilder ATR(14) exceeds its trailing 50-bar simple mean, can achieve positive net performance at both registered round-trip cost scenarios while controlling drawdown.",
+  "market": {
+    "venue": "Nobitex",
+    "market_type": "SPOT",
+    "symbol": "BTCUSDT",
+    "direction": "LONG_ONLY",
+    "leverage": 1,
+    "maximum_concurrent_positions": 1,
+    "position_sizing": "100_PERCENT_NAV_FULLY_FUNDED_SPOT_POSITION",
+    "initial_equity_usdt": 1000
+  },
+  "data": {
+    "source": "EXISTING_REPOSITORY_DATA_ONLY",
+    "source_file": "data/nobitex/prehack/nobitex-btcusdt-1h.csv",
+    "source_manifest": "data/nobitex/prehack/nobitex-btcusdt-1h.manifest.json",
+    "source_csv_sha256": "0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e",
+    "source_manifest_scope": "PRE_HACK_NOBITEX_ONLY",
+    "source_interval": "1h",
+    "source_row_count": 31801,
+    "source_start_utc": "2021-10-31T20:30:00Z",
+    "source_end_utc": "2025-06-17T20:30:00Z",
+    "transform": "CONSECUTIVE_NON_OVERLAPPING_GROUPS_OF_FOUR_HOURLY_CANDLES_ANCHORED_AT_FIRST_SOURCE_ROW; OPEN_FIRST; HIGH_MAX; LOW_MIN; CLOSE_LAST; VOLUME_SUM; OUTPUT_TIMESTAMP_LAST_SOURCE_TIMESTAMP_PLUS_ONE_HOUR",
+    "incomplete_tail_policy": "DROP_INCOMPLETE_GROUP; NEVER_FILL_OR_INTERPOLATE",
+    "expected_4h_bars": 7950,
+    "permitted_fields": [
+      "date",
+      "open",
+      "high",
+      "low",
+      "close"
+    ],
+    "volume_usage": "NOT_USED_BY_SIGNAL_OR_SIZING",
+    "data_authority": "PUBLIC_HISTORICAL_MARKET_DATA_ONLY_NOT_ACCOUNT_ORDER_OR_FILL_TRUTH",
+    "excluded_data": [
+      "HOLDOUT",
+      "POST_HACK",
+      "PRIVATE_API",
+      "NEW_CAPTURE",
+      "OTHER_EXCHANGE_MARKET_DATA"
+    ]
+  },
+  "timeframe": {
+    "value": "4h",
+    "selection_status": "OWNER_DIRECTED_EXPERIMENTAL_CHOICE_NOT_CLAIMED_AS_PROVEN_OPTIMAL",
+    "aggregation_anchor": "FIRST_ROW_OF_LOCKED_PRE_HACK_SOURCE"
+  },
+  "entry": {
+    "strategy": "DONCHIAN_BREAKOUT",
+    "channel_period_bars": 20,
+    "condition": "CLOSE_T_STRICTLY_GREATER_THAN_MAX_HIGH_OF_PREVIOUS_20_COMPLETED_4H_BARS_EXCLUDING_T",
+    "volatility_regime_condition": "WILDER_ATR14_T_STRICTLY_GREATER_THAN_TRAILING_SMA50_OF_ATR14_THROUGH_T",
+    "execution": "ENTER_AT_OPEN_OF_NEXT_4H_BAR",
+    "signal_evaluation": "CLOSED_BARS_ONLY"
+  },
+  "exit": {
+    "donchian_exit_period_bars": 10,
+    "donchian_exit_condition": "CLOSE_T_STRICTLY_LESS_THAN_MIN_LOW_OF_PREVIOUS_10_COMPLETED_4H_BARS_EXCLUDING_T",
+    "donchian_exit_execution": "EXIT_AT_OPEN_OF_NEXT_4H_BAR",
+    "stop_loss": {
+      "multiple": 2,
+      "unit": "ATR14_AT_SIGNAL_BAR",
+      "execution": "GAP_THROUGH_FILL_AT_BAR_OPEN; INTRABAR_TOUCH_FILL_AT_STOP_PRICE"
+    },
+    "take_profit": {
+      "multiple": 4,
+      "unit": "ATR14_AT_SIGNAL_BAR",
+      "execution": "GAP_THROUGH_FILL_AT_BAR_OPEN; INTRABAR_TOUCH_FILL_AT_TARGET_PRICE"
+    },
+    "same_bar_stop_and_target": "ADVERSE_FIRST_STOP_LOSS",
+    "fold_end": "FORCE_LIQUIDATE_AT_FINAL_OOS_BAR_CLOSE"
+  },
+  "indicators": {
+    "true_range": "MAX(HIGH-LOW, ABS(HIGH-PREVIOUS_CLOSE), ABS(LOW-PREVIOUS_CLOSE))",
+    "atr14": "WILDER_RMA_PERIOD_14_SEEDED_BY_FIRST_14_TRUE_RANGE_SIMPLE_AVERAGE",
+    "atr_reference": "SIMPLE_MOVING_AVERAGE_OF_CURRENT_AND_PREVIOUS_49_VALID_ATR14_VALUES",
+    "lookahead_policy": "ALL_CHANNELS_AND_VOLATILITY_REFERENCES_USE_ONLY_DATA_AVAILABLE_AT_OR_BEFORE_SIGNAL_BAR_CLOSE"
+  },
+  "walk_forward": {
+    "method": "FIXED_RULE_CHRONOLOGICAL_WALK_FORWARD",
+    "initial_warmup_fraction": 0.2,
+    "out_of_sample_fraction": 0.8,
+    "fold_count": 4,
+    "fold_layout": "FOUR_EQUAL_SIZED_NON_OVERLAPPING_CHRONOLOGICAL_FOLDS_AFTER_INITIAL_20_PERCENT_WARMUP",
+    "fold_position_policy": "START_EACH_FOLD_FLAT; NO_POSITION_CARRIED_ACROSS_FOLDS",
+    "trade_attribution": "TRADE_ASSIGNED_TO_FOLD_CONTAINING_ITS_ENTRY",
+    "parameter_fitting": "NONE",
+    "parameter_search": "PROHIBITED",
+    "calibration_or_threshold_tuning": "PROHIBITED"
+  },
+  "execution_costs": {
+    "model": "FIXED_ROUND_TRIP_COST_APPLIED_AS_EQUAL_ENTRY_AND_EXIT_AD_VALOREM_CHARGES",
+    "scenarios_round_trip_bps": [
+      50,
+      90
+    ],
+    "per_side_bps": [
+      25,
+      45
+    ],
+    "cost_is_inclusive": true,
+    "additional_fees_or_slippage": "NONE; ALREADY INCLUDED IN TOTAL SCENARIO",
+    "funding": "NOT_APPLICABLE_SPOT"
+  },
+  "metrics": {
+    "net_profit_factor": "SUM_OF_POSITIVE_NET_TRADE_PNL_DIVIDED_BY_ABSOLUTE_SUM_OF_NEGATIVE_NET_TRADE_PNL; NULL_WHEN_NO_NET_LOSSES",
+    "trades": "COMPLETED_OUT_OF_SAMPLE_TRADES; FOLD_END_LIQUIDATIONS_COUNT_AS_COMPLETED",
+    "max_drawdown": "PEAK_TO_TROUGH_PERCENTAGE_ON_MARK_TO_MARKET_EQUITY_INCLUDING_ENTRY_AND_EXIT_COSTS",
+    "stable_fold_definition": "FOLD_HAS_AT_LEAST_20_COMPLETED_TRADES_AND_POSITIVE_NET_PNL_AND_NET_PF_GREATER_THAN_1",
+    "stable_folds_role": "DIAGNOSTIC_ONLY_NOT_AN_ADDITIONAL_OWNER_ACCEPTANCE_GATE"
+  },
+  "economic_gates": {
+    "apply_separately_to_each_cost_scenario": true,
+    "net_profit_factor_minimum": 1.1,
+    "trades_minimum": 100,
+    "max_drawdown_percent_maximum": 15,
+    "pass_policy": "ALL_THREE_GATES_MUST_PASS_IN_BOTH_50_AND_90_BPS_SCENARIOS",
+    "insufficient_or_undefined_metric": "FAIL_CLOSED"
+  },
+  "scope_and_safety": {
+    "dry_run_only": true,
+    "new_capture": false,
+    "paid_services_or_data": false,
+    "network_market_data_fetch_during_evaluation": false,
+    "private_api_calls": 0,
+    "paper_orders": 0,
+    "real_order_attempts": 0,
+    "holdout_access": false,
+    "posthack_access": false,
+    "Champion": null,
+    "order_permission": false,
+    "trading_authorization": "NO-GO",
+    "main_branch_modification": false
+  }
+}
