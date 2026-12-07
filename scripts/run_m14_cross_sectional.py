@@ -284,7 +284,9 @@ def _build_asset_features(
         if _has_daily_window(timestamps, index, 9):
             target = float(opens[index + 8] / opens[index + 1] - 1.0)
             if math.isfinite(target):
-                training_rows.append((stamp, values, target, int(timestamps[index + 8])))
+                training_rows.append(
+                    (stamp, values, target, int(timestamps[index + 8]))
+                )
     return features, tuple(training_rows)
 
 
@@ -458,9 +460,7 @@ def _economic_gate_results(overall: Mapping[str, Any]) -> dict[str, bool]:
         "completed_asset_trades_gte_50": (
             int(overall["completed_asset_trades"] or 0) >= 50
         ),
-        "max_drawdown_lte_15pct": (
-            float(overall["max_drawdown"] or 0.0) <= 0.15
-        ),
+        "max_drawdown_lte_15pct": (float(overall["max_drawdown"] or 0.0) <= 0.15),
     }
 
 
