@@ -264,7 +264,9 @@ def test_main_summarizes_baseline_and_dynamic_metrics_for_both_costs(
     def fake_write_report(output_path: Path, payload: dict[str, Any]) -> None:
         return None
 
-    monkeypatch.setattr(sys, "argv", ["run_m13_dynamic_risk", "--output", "report.json"])
+    monkeypatch.setattr(
+        sys, "argv", ["run_m13_dynamic_risk", "--output", "report.json"]
+    )
     monkeypatch.setattr(m13, "load_locked_source_frame", fake_load_locked_source_frame)
     monkeypatch.setattr(m13, "build_report", fake_build_report)
     monkeypatch.setattr(m13, "write_report", fake_write_report)
