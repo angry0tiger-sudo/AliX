@@ -65,12 +65,7 @@ jobs:
       - name: Run registered expanding walk-forward evaluation
         run: |
           mkdir -p artifacts/m14
-          python -m scripts.run_m14_cross_sectional \\
-            --data-dir data/nobitex/prehack/m14 \\
-            --btc-csv data/nobitex/prehack/nobitex-btcusdt-1h.csv \\
-            --preregistration config/m14/cross_sectional_momentum_preregistration.json \\
-            --output-dir artifacts/m14 \\
-            --commit-sha "$GITHUB_SHA"
+          python -m scripts.run_m14_cross_sectional --data-dir data/nobitex/prehack/m14 --btc-csv data/nobitex/prehack/nobitex-btcusdt-1h.csv --preregistration config/m14/cross_sectional_momentum_preregistration.json --output-dir artifacts/m14 --commit-sha "$GITHUB_SHA"
       - name: Verify report safety, fixed trial and write economics summary
         run: |
           python - <<'PY'
