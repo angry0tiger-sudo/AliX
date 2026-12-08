@@ -85,14 +85,22 @@ jobs:
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
+          echo "::notice::DEEPSEEK_API_KEY length=${#DEEPSEEK_API_KEY}"
           set -o pipefail
           opencode run "Reply with exactly the text OPENCODE_OK and nothing else." 2>&1 | tee smoke.log
 
       - name: Report smoke failure
         if: failure()
         run: |
+          redact() {
+            sed -E 's/(sk-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]*/\1REDACTED/g' | tr '\n' ' ' | cut -c1-850
+          }
           if [ -s smoke.log ]; then
-            echo "::error::$(tail -c 900 smoke.log | tr '\n' ' ')"
+            echo "::error::smoke.log: $(redact < smoke.log)"
           else
             echo "::error::OpenCode produced no output; read the step log."
+          fi
+          log="$HOME/.local/share/opencode/log/opencode.log"
+          if [ -f "$log" ]; then
+            echo "::error::server log tail: $(tail -c 2000 "$log" | redact)"
           fi
