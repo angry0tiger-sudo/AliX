@@ -1,6 +1,6 @@
 name: opencode
 
-# This workflow has two entry points:
+# Two entry points:
 #
 #   1. Comment trigger (`/oc` or `/opencode` on an issue or a PR review
 #      comment). GitHub only runs `issue_comment` workflows that exist on the
@@ -72,48 +72,20 @@ jobs:
       - name: Add OpenCode to PATH
         run: echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
-      - name: Verify OpenCode installation
-        run: |
-          if ! command -v opencode >/dev/null; then
-            echo "::error::opencode binary not found after install (looked in $HOME/.opencode/bin)"
-            ls -la "$HOME/.opencode/bin" || true
-            exit 1
-          fi
-          opencode --version
-
-      - name: Inspect model catalog
-        env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-        run: |
-          echo "::notice::deepseek models: $(opencode models 2>&1 | grep -i deepseek | head -4 | tr '\n' ' ')"
-
       - name: Run OpenCode
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          OPENCODE_LOG_LEVEL: DEBUG
         run: |
-          echo "::notice::DEEPSEEK_API_KEY length=${#DEEPSEEK_API_KEY}"
           set -o pipefail
           opencode run "Reply with exactly the text OPENCODE_OK and nothing else." 2>&1 | tee smoke.log
 
+      # Logs need GitHub authentication to open, so mirror the failure reason
+      # into an annotation, which the API exposes.
       - name: Report smoke failure
         if: failure()
         run: |
-          redact() {
-            sed -E 's/(sk-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]*/\1REDACTED/g' | tr '\n' ' ' | cut -c1-850
-          }
           if [ -s smoke.log ]; then
-            echo "::error::smoke.log (tail): $(tail -c 1200 smoke.log | redact)"
+            echo "::error::$(tail -n 3 smoke.log | tr '\n' ' ' | cut -c1-800)"
           else
             echo "::error::OpenCode produced no output; read the step log."
-          fi
-          logdir="$HOME/.local/share/opencode/log"
-          if [ -d "$logdir" ]; then
-            echo "::error::log files: $(ls -la "$logdir" | tail -n +4 | tr '\n' ';' | cut -c1-400)"
-            newest=$(ls -t "$logdir"/* 2>/dev/null | head -n 1)
-            if [ -n "$newest" ] && [ -s "$newest" ]; then
-              echo "::error::$(basename "$newest") tail: $(tail -c 1000 "$newest" | redact)"
-            fi
-          else
-            echo "::error::no log directory at $logdir"
           fi
