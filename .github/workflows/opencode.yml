@@ -96,11 +96,16 @@ jobs:
             sed -E 's/(sk-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]*/\1REDACTED/g' | tr '\n' ' ' | cut -c1-850
           }
           if [ -s smoke.log ]; then
-            echo "::error::smoke.log: $(redact < smoke.log)"
+            echo "::error::smoke.log (tail): $(tail -c 1200 smoke.log | redact)"
           else
             echo "::error::OpenCode produced no output; read the step log."
           fi
           log="$HOME/.local/share/opencode/log/opencode.log"
           if [ -f "$log" ]; then
-            echo "::error::server log tail: $(tail -c 2000 "$log" | redact)"
+            echo "::error::server log size: $(wc -c < "$log") bytes"
+            if grep -qiE 'level=(ERROR|WARN)' "$log"; then
+              echo "::error::server errors: $(grep -iE 'level=(ERROR|WARN)' "$log" | tail -n 3 | redact)"
+            else
+              echo "::error::server log (tail): $(tail -c 1200 "$log" | redact)"
+            fi
           fi
