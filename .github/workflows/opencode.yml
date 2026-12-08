@@ -81,9 +81,16 @@ jobs:
           fi
           opencode --version
 
+      - name: Inspect model catalog
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          echo "::notice::deepseek models: $(opencode models 2>&1 | grep -i deepseek | head -4 | tr '\n' ' ')"
+
       - name: Run OpenCode
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENCODE_LOG_LEVEL: DEBUG
         run: |
           echo "::notice::DEEPSEEK_API_KEY length=${#DEEPSEEK_API_KEY}"
           set -o pipefail
@@ -100,12 +107,13 @@ jobs:
           else
             echo "::error::OpenCode produced no output; read the step log."
           fi
-          log="$HOME/.local/share/opencode/log/opencode.log"
-          if [ -f "$log" ]; then
-            echo "::error::server log size: $(wc -c < "$log") bytes"
-            if grep -qiE 'level=(ERROR|WARN)' "$log"; then
-              echo "::error::server errors: $(grep -iE 'level=(ERROR|WARN)' "$log" | tail -n 3 | redact)"
-            else
-              echo "::error::server log (tail): $(tail -c 1200 "$log" | redact)"
+          logdir="$HOME/.local/share/opencode/log"
+          if [ -d "$logdir" ]; then
+            echo "::error::log files: $(ls -la "$logdir" | tail -n +4 | tr '\n' ';' | cut -c1-400)"
+            newest=$(ls -t "$logdir"/* 2>/dev/null | head -n 1)
+            if [ -n "$newest" ] && [ -s "$newest" ]; then
+              echo "::error::$(basename "$newest") tail: $(tail -c 1000 "$newest" | redact)"
             fi
+          else
+            echo "::error::no log directory at $logdir"
           fi
