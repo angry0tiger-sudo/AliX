@@ -79,8 +79,15 @@ jobs:
           set -o pipefail
           opencode run "Reply with exactly the text OPENCODE_OK and nothing else." 2>&1 | tee smoke.log
 
-      # Logs need GitHub authentication to open, so mirror the failure reason
-      # into an annotation, which the API exposes.
+      # Logs need GitHub authentication to open, so mirror the outcome into an
+      # annotation, which the API exposes.
+      - name: Report smoke answer
+        if: success()
+        run: |
+          if [ -s smoke.log ]; then
+            echo "::notice::$(tail -n 4 smoke.log | tr '\n' ' ' | cut -c1-600)"
+          fi
+
       - name: Report smoke failure
         if: failure()
         run: |
