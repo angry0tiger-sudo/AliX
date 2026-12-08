@@ -72,8 +72,27 @@ jobs:
       - name: Add OpenCode to PATH
         run: echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
+      - name: Verify OpenCode installation
+        run: |
+          if ! command -v opencode >/dev/null; then
+            echo "::error::opencode binary not found after install (looked in $HOME/.opencode/bin)"
+            ls -la "$HOME/.opencode/bin" || true
+            exit 1
+          fi
+          opencode --version
+
       - name: Run OpenCode
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
-          opencode run "Reply with exactly the text OPENCODE_OK and nothing else."
+          set -o pipefail
+          opencode run "Reply with exactly the text OPENCODE_OK and nothing else." 2>&1 | tee smoke.log
+
+      - name: Report smoke failure
+        if: failure()
+        run: |
+          if [ -s smoke.log ]; then
+            echo "::error::$(tail -c 900 smoke.log | tr '\n' ' ')"
+          else
+            echo "::error::OpenCode produced no output; read the step log."
+          fi
