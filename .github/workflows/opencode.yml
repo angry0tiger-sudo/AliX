@@ -47,10 +47,10 @@ jobs:
       - name: Run OpenCode
         uses: anomalyco/opencode/github@latest
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          model: deepseek/deepseek-flash
+          model: opencode/deepseek-v4.1-flash-free
           use_github_token: true
           mentions: /oc,/opencode
 
@@ -74,7 +74,7 @@ jobs:
 
       - name: Run OpenCode
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -o pipefail
           opencode run "Reply with exactly the text OPENCODE_OK and nothing else." 2>&1 | tee smoke.log
