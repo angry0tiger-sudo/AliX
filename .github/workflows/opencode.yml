@@ -7,9 +7,10 @@ name: opencode
 #      repository's default branch, so this path activates once this file is
 #      on `main`.
 #
-#   2. Push trigger on `research/opencode-ci` (plus a manual dispatch), which
-#      runs `opencode run` as a smoke test. The official action only accepts
-#      comment events, so the push path drives the CLI directly.
+#   2. Research trigger: pushing a change to `TRIGGER_OPENCODE` runs the
+#      prompt in `OPENCODE_PROMPT.md` through `opencode run` and commits the
+#      answer to `reports/opencode-m15.md`. The path filter also stops the
+#      report commit from re-triggering this workflow.
 
 on:
   issue_comment:
@@ -19,6 +20,8 @@ on:
   push:
     branches:
       - research/opencode-ci
+    paths:
+      - TRIGGER_OPENCODE
   workflow_dispatch:
 
 permissions:
@@ -54,17 +57,19 @@ jobs:
           use_github_token: true
           mentions: /oc,/opencode
 
-  push-smoke:
+  research:
     if: |
       github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install OpenCode
         run: curl -fsSL https://opencode.ai/install | bash
@@ -77,22 +82,41 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -o pipefail
-          opencode run "Reply with exactly the text OPENCODE_OK and nothing else." 2>&1 | tee smoke.log
+          opencode run "$(cat OPENCODE_PROMPT.md)" 2>&1 | tee raw.log
+
+      - name: Save report
+        if: success()
+        run: |
+          mkdir -p reports
+          # Drop ANSI escape sequences and the CLI banner line.
+          sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' raw.log | grep -v '^> build ·' > reports/opencode-m15.md
+          echo "::notice::report bytes=$(wc -c < reports/opencode-m15.md)"
+
+      - name: Commit report
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/opencode-m15.md
+          if git diff --cached --quiet; then
+            echo "::notice::report unchanged; nothing to commit"
+          else
+            git commit -m "docs(research): record OpenCode M15 R&D output"
+            git push origin HEAD:research/opencode-ci
+          fi
 
       # Logs need GitHub authentication to open, so mirror the outcome into an
       # annotation, which the API exposes.
-      - name: Report smoke answer
+      - name: Report answer preview
         if: success()
         run: |
-          if [ -s smoke.log ]; then
-            echo "::notice::$(tail -n 4 smoke.log | tr '\n' ' ' | cut -c1-600)"
-          fi
+          echo "::notice::$(head -c 600 reports/opencode-m15.md | tr '\n' ' ')"
 
-      - name: Report smoke failure
+      - name: Report failure
         if: failure()
         run: |
-          if [ -s smoke.log ]; then
-            echo "::error::$(tail -n 3 smoke.log | tr '\n' ' ' | cut -c1-800)"
+          if [ -s raw.log ]; then
+            echo "::error::$(tail -n 4 raw.log | tr '\n' ' ' | cut -c1-800)"
           else
             echo "::error::OpenCode produced no output; read the step log."
           fi
