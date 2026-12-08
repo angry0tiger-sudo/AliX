@@ -92,6 +92,14 @@ jobs:
           sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' raw.log | grep -v '^> build ·' > reports/opencode-m15.md
           echo "::notice::report bytes=$(wc -c < reports/opencode-m15.md)"
 
+      - name: Verify report
+        if: success()
+        run: |
+          if ! grep -q '^# M15' reports/opencode-m15.md; then
+            echo "::error::OpenCode finished without a report. Last output: $(tail -n 3 raw.log | tr '\n' ' ' | cut -c1-600)"
+            exit 1
+          fi
+
       - name: Commit report
         if: success()
         run: |
