@@ -1,0 +1,545 @@
+{
+  "status": "NEEDS_LOCAL_REVIEW",
+  "exchange": "nobitex",
+  "scope": "usdt_market_universe",
+  "source": "public_nobitex_ohlcv_history",
+  "source_endpoint": "/market/udf/history",
+  "retrieved_at_utc": "2026-12-09T21:20:00Z",
+  "schema_version": "alix.nobitex.usdt-market-universe.v1",
+  "trading_authorization": "NO-GO",
+  "economic_acceptance": "NO-GO",
+  "markets": [
+    {
+      "symbol": "BTCUSDT",
+      "pair": "BTC/USDT",
+      "base_asset": "BTC",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "ETHUSDT",
+      "pair": "ETH/USDT",
+      "base_asset": "ETH",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "XRPUSDT",
+      "pair": "XRP/USDT",
+      "base_asset": "XRP",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "BNBUSDT",
+      "pair": "BNB/USDT",
+      "base_asset": "BNB",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "SOLUSDT",
+      "pair": "SOL/USDT",
+      "base_asset": "SOL",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "LTCUSDT",
+      "pair": "LTC/USDT",
+      "base_asset": "LTC",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "DOGEUSDT",
+      "pair": "DOGE/USDT",
+      "base_asset": "DOGE",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "DOTUSDT",
+      "pair": "DOT/USDT",
+      "base_asset": "DOT",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "TRXUSDT",
+      "pair": "TRX/USDT",
+      "base_asset": "TRX",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "ADAUSDT",
+      "pair": "ADA/USDT",
+      "base_asset": "ADA",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "LINKUSDT",
+      "pair": "LINK/USDT",
+      "base_asset": "LINK",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "AVAXUSDT",
+      "pair": "AVAX/USDT",
+      "base_asset": "AVAX",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "UNIUSDT",
+      "pair": "UNI/USDT",
+      "base_asset": "UNI",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "ATOMUSDT",
+      "pair": "ATOM/USDT",
+      "base_asset": "ATOM",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "NEARUSDT",
+      "pair": "NEAR/USDT",
+      "base_asset": "NEAR",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "AAVEUSDT",
+      "pair": "AAVE/USDT",
+      "base_asset": "AAVE",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "FILUSDT",
+      "pair": "FIL/USDT",
+      "base_asset": "FIL",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "FETUSDT",
+      "pair": "FET/USDT",
+      "base_asset": "FET",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 360,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "ARBUSDT",
+      "pair": "ARB/USDT",
+      "base_asset": "ARB",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "AXSUSDT",
+      "pair": "AXS/USDT",
+      "base_asset": "AXS",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "XLMUSDT",
+      "pair": "XLM/USDT",
+      "base_asset": "XLM",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "CHZUSDT",
+      "pair": "CHZ/USDT",
+      "base_asset": "CHZ",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "ZRXUSDT",
+      "pair": "ZRX/USDT",
+      "base_asset": "ZRX",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "ENJUSDT",
+      "pair": "ENJ/USDT",
+      "base_asset": "ENJ",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "YFIUSDT",
+      "pair": "YFI/USDT",
+      "base_asset": "YFI",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "BATUSDT",
+      "pair": "BAT/USDT",
+      "base_asset": "BAT",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "FLOWUSDT",
+      "pair": "FLOW/USDT",
+      "base_asset": "FLOW",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "CRVUSDT",
+      "pair": "CRV/USDT",
+      "base_asset": "CRV",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "BCHUSDT",
+      "pair": "BCH/USDT",
+      "base_asset": "BCH",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "BLURUSDT",
+      "pair": "BLUR/USDT",
+      "base_asset": "BLUR",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    },
+    {
+      "symbol": "MAGICUSDT",
+      "pair": "MAGIC/USDT",
+      "base_asset": "MAGIC",
+      "quote_currency": "USDT",
+      "resolution": "D",
+      "status": "ACTIVE",
+      "enabled_for_research": true,
+      "minimum_order_size": null,
+      "price_precision": null,
+      "data_quality": {
+        "row_count": 366,
+        "first_candle_epoch": 1704141000,
+        "last_candle_epoch": 1735689600,
+        "gap_policy": "reject_no_interpolation"
+      }
+    }
+  ],
+  "notes": [
+    "minimum_order_size and price_precision are per-order-book derived and remain NEEDS_LOCAL_REVIEW until a local verification run against the public order book endpoint.",
+    "Only USDT-quoted markets are in scope; IRT-quoted pairs are out of scope by owner mandate.",
+    "Trading is not authorized; economic acceptance and promotion remain NO-GO."
+  ]
+}

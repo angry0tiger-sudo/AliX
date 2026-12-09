@@ -1,0 +1,294 @@
+{
+  "markets": [
+    {
+      "eligible": true,
+      "last_close": 88.52,
+      "momentum_30d_log_return": -0.40433478132341266,
+      "momentum_30d_simple_return": -0.3325793561034457,
+      "pair": "AAVE/USDT",
+      "rows": 395,
+      "symbol": "AAVEUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.1278,
+      "momentum_30d_log_return": -0.33468212649896434,
+      "momentum_30d_simple_return": -0.28443449048152303,
+      "pair": "ADA/USDT",
+      "rows": 395,
+      "symbol": "ADAUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.1038,
+      "momentum_30d_log_return": -0.5314213174380714,
+      "momentum_30d_simple_return": -0.4122310305775765,
+      "pair": "ARB/USDT",
+      "rows": 395,
+      "symbol": "ARBUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 1.032,
+      "momentum_30d_log_return": -0.2884085526871468,
+      "momentum_30d_simple_return": -0.2505446623093682,
+      "pair": "ATOM/USDT",
+      "rows": 395,
+      "symbol": "ATOMUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 5.733,
+      "momentum_30d_log_return": -0.4221287969479919,
+      "momentum_30d_simple_return": -0.34435041171088754,
+      "pair": "AVAX/USDT",
+      "rows": 395,
+      "symbol": "AVAXUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.525,
+      "momentum_30d_log_return": -0.44712484686080445,
+      "momentum_30d_simple_return": -0.36053593179049936,
+      "pair": "AXS/USDT",
+      "rows": 395,
+      "symbol": "AXSUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.0575,
+      "momentum_30d_log_return": -0.8126678361148695,
+      "momentum_30d_simple_return": -0.5563271604938271,
+      "pair": "BAT/USDT",
+      "rows": 395,
+      "symbol": "BATUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 187.84,
+      "momentum_30d_log_return": -0.2455066150329537,
+      "momentum_30d_simple_return": -0.21769189121652577,
+      "pair": "BCH/USDT",
+      "rows": 395,
+      "symbol": "BCHUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.00336,
+      "momentum_30d_log_return": -0.6856788859524193,
+      "momentum_30d_simple_return": -0.49625187406296845,
+      "pair": "BLUR/USDT",
+      "rows": 395,
+      "symbol": "BLURUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 446.7776,
+      "momentum_30d_log_return": -0.43316727686904766,
+      "momentum_30d_simple_return": -0.3515479882901228,
+      "pair": "BNB/USDT",
+      "rows": 395,
+      "symbol": "BNBUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 47525.71,
+      "momentum_30d_log_return": -0.4511377400245889,
+      "momentum_30d_simple_return": -0.36309689091396413,
+      "pair": "BTC/USDT",
+      "rows": 395,
+      "symbol": "BTCUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.00718,
+      "momentum_30d_log_return": -0.4347444183021429,
+      "momentum_30d_simple_return": -0.35256988277727686,
+      "pair": "CHZ/USDT",
+      "rows": 395,
+      "symbol": "CHZUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.1285,
+      "momentum_30d_log_return": -0.7245553539764329,
+      "momentum_30d_simple_return": -0.5154600301659125,
+      "pair": "CRV/USDT",
+      "rows": 395,
+      "symbol": "CRVUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.0485094,
+      "momentum_30d_log_return": -0.3668147883343082,
+      "momentum_30d_simple_return": -0.3070620266436589,
+      "pair": "DOGE/USDT",
+      "rows": 395,
+      "symbol": "DOGEUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.52,
+      "momentum_30d_log_return": -0.513514313689919,
+      "momentum_30d_simple_return": -0.4016110471806674,
+      "pair": "DOT/USDT",
+      "rows": 395,
+      "symbol": "DOTUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.01514,
+      "momentum_30d_log_return": -0.4298247293048976,
+      "momentum_30d_simple_return": -0.34937688010313706,
+      "pair": "ENJ/USDT",
+      "rows": 395,
+      "symbol": "ENJUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 1429.01,
+      "momentum_30d_log_return": -0.3991353880507571,
+      "momentum_30d_simple_return": -0.32910013662035964,
+      "pair": "ETH/USDT",
+      "rows": 395,
+      "symbol": "ETHUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.0892,
+      "momentum_30d_log_return": -0.48860752551345527,
+      "momentum_30d_simple_return": -0.38651994497936726,
+      "pair": "FET/USDT",
+      "rows": 395,
+      "symbol": "FETUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.395,
+      "momentum_30d_log_return": -0.6791252809696263,
+      "momentum_30d_simple_return": -0.4929396662387676,
+      "pair": "FIL/USDT",
+      "rows": 395,
+      "symbol": "FILUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.012,
+      "momentum_30d_log_return": -0.5355182363563622,
+      "momentum_30d_simple_return": -0.41463414634146345,
+      "pair": "FLOW/USDT",
+      "rows": 395,
+      "symbol": "FLOWUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 7.278,
+      "momentum_30d_log_return": -0.38622841022876986,
+      "momentum_30d_simple_return": -0.3203847231300775,
+      "pair": "LINK/USDT",
+      "rows": 395,
+      "symbol": "LINKUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 34.62,
+      "momentum_30d_log_return": -0.4016063342673605,
+      "momentum_30d_simple_return": -0.3307558476705973,
+      "pair": "LTC/USDT",
+      "rows": 395,
+      "symbol": "LTCUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.07306,
+      "momentum_30d_log_return": -0.14191389988114456,
+      "momentum_30d_simple_return": -0.13230403800475055,
+      "pair": "MAGIC/USDT",
+      "rows": 395,
+      "symbol": "MAGICUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 2.91,
+      "momentum_30d_log_return": -0.22163037955564566,
+      "momentum_30d_simple_return": -0.19878854625550657,
+      "pair": "NEAR/USDT",
+      "rows": 395,
+      "symbol": "NEARUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 59.917,
+      "momentum_30d_log_return": -0.37177474584686626,
+      "momentum_30d_simple_return": -0.31049046007963355,
+      "pair": "SOL/USDT",
+      "rows": 395,
+      "symbol": "SOLUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.26909,
+      "momentum_30d_log_return": -0.17108520358508592,
+      "momentum_30d_simple_return": -0.15725023488881928,
+      "pair": "TRX/USDT",
+      "rows": 395,
+      "symbol": "TRXUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 3.82,
+      "momentum_30d_log_return": -0.6130608419171398,
+      "momentum_30d_simple_return": -0.4583096993760635,
+      "pair": "UNI/USDT",
+      "rows": 395,
+      "symbol": "UNIUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.12162,
+      "momentum_30d_log_return": -0.19184141156270373,
+      "momentum_30d_simple_return": -0.17456223700285045,
+      "pair": "XLM/USDT",
+      "rows": 395,
+      "symbol": "XLMUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.78988,
+      "momentum_30d_log_return": -0.3341799325771514,
+      "momentum_30d_simple_return": -0.28407504758451907,
+      "pair": "XRP/USDT",
+      "rows": 395,
+      "symbol": "XRPUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 1440.0,
+      "momentum_30d_log_return": -0.314912113452569,
+      "momentum_30d_simple_return": -0.2701469842878864,
+      "pair": "YFI/USDT",
+      "rows": 395,
+      "symbol": "YFIUSDT"
+    },
+    {
+      "eligible": true,
+      "last_close": 0.066,
+      "momentum_30d_log_return": -0.31126542258786666,
+      "momentum_30d_simple_return": -0.26748057713651496,
+      "pair": "ZRX/USDT",
+      "rows": 395,
+      "symbol": "ZRXUSDT"
+    }
+  ],
+  "retrieved_at_utc": "2026-12-09T01:50:33.749730+00:00",
+  "scope": "usdt_market_universe",
+  "source": "public_nobitex_ohlcv_history",
+  "source_endpoint": "https://apiv2.nobitex.ir/market/udf/history",
+  "status": "NO-GO",
+  "testing": {
+    "gross_round_trip_cost": 0.005,
+    "lookback_days": 30,
+    "strategy": "cross_sectional_rank_momentum",
+    "trades": "not_run"
+  }
+}
