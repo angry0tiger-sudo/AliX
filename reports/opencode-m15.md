@@ -1,9 +1,90 @@
 
 
-→ Read docs/knowledge_base/OPEN_TASKS.md
-→ Read docs/knowledge_base/PROJECT_RULES.md
+✗ Read  failed [path=/home/runner/work/AliX/AliX/docs/knowledge_base/OPEN_TASKS.md]
+Error: The read tool was called with invalid arguments: SchemaError(Missing key
+  at ["filePath"]).
+Please rewrite the input so it satisfies the expected schema.
+✗ Read  failed [path=/home/runner/work/AliX/AliX/docs/knowledge_base/PROJECT_RULES.md]
+Error: The read tool was called with invalid arguments: SchemaError(Missing key
+  at ["filePath"]).
+Please rewrite the input so it satisfies the expected schema.
+
+$ git branch -r
+origin/chore/enable-v4d-audit-dispatch
+  origin/chore/expose-ai-training-workflow
+  origin/chore/expose-shadow-validation-workflow
+  origin/feat/deap-sample-gates-timeframe-coverage
+  origin/feat/phase-10-reporting-scheduler-public-research
+  origin/feat/phase-9-e2e-final-preparation
+  origin/feat/technical-only-model-approval-shadow
+  origin/fix/main-mypy-errors
+  origin/fix/shadow-hmm-approval-nesting
+  origin/fix/stage-b-feature-availability
+  origin/fix/stage-b-pythonpath
+  origin/main
+  origin/ops/phase-10-public-data-run-2026-10-23
+  origin/release/nobitex-mvp
+  origin/research/adaptive-autonomous-ai
+  origin/research/ai-core-rebuild
+  origin/research/alternative-data-pivot
+  origin/research/autonomous-meta-strategy
+  origin/research/checkpoint-sweep-diagnostic
+  origin/research/crash-recovery-mechanism
+  origin/research/fourarm-runtime-fix-staging
+  origin/research/imitation-learning-agent
+  origin/research/meta-label-economic-experiments
+  origin/research/ml-core-ai-ensemble
+  origin/research/ml-core-ai6-rl-nobitex
+  origin/research/ml-core-ai6-rl-risk
+  origin/research/ml-core-deap-evolution
+  origin/research/ml-core-rebuild
+  origin/research/ml-core-ttm-r2-risk-eval
+  origin/research/ml-core-v4aa-counterfactual
+  origin/research/ml-core-v4ab-cost-frequency
+  origin/research/ml-core-v4ac-cost-optimization
+  origin/research/ml-core-v4ad-threshold-optimization
+  origin/research/ml-core-v4ae-trailing-optimization
+  origin/research/ml-core-v4af-meta-final
+  origin/research/ml-core-v4ah-advanced-ai
+  origin/research/ml-core-v4ai-maker-strategy
+  origin/research/ml-core-v4an-30m-regime
+  origin/research/ml-core-v4an-regime-adaptive
+  origin/research/ml-core-v4ao-donchian
+  origin/research/ml-core-v4ap-diagnostic-sweep
+  origin/research/ml-core-v4aq-ai6
+  origin/research/ml-core-v4d-label-semantics
+  origin/research/ml-core-v4e-hierarchical-target
+  origin/research/ml-core-v4f-feature-engineering
+  origin/research/ml-core-v4g-trend-calibration
+  origin/research/ml-core-v4h-tuning-geometry
+  origin/research/ml-core-v4i-economic-evaluation
+  origin/research/ml-core-v4j-cost-isolation
+  origin/research/ml-core-v4k-trade-management
+  origin/research/ml-core-v4l-confidence-sweep
+  origin/research/ml-core-v4m-tp-sl-sweep
+  origin/research/ml-core-v4n-trailing-stop
+  origin/research/ml-core-v4o-time-exit
+  origin/research/ml-core-v4p-feature-target-rebuild
+  origin/research/ml-core-v4r-economic-architecture
+  origin/research/ml-core-v4s-threshold-calibration
+  origin/research/ml-core-v4t-economic-score
+  origin/research/ml-core-v4v-binary-paradigm
+  origin/research/ml-core-v4x-meta-labeling
+  origin/research/ml-core-v4y-primary-signal
+  origin/research/nobitex-hf-strategy
+  origin/research/nobitex-history-coverage
+  origin/research/opencode-ci
+  origin/research/oracle-teacher-lstm
+  origin/research/phase-b-gap-aware-walk-forward
+  origin/research/proxy-liquidity-test
+  origin/research/rl-trading-agent
+  origin/research/self-evolving-ai
+  origin/research/stage-b-triple-barrier-orderbook
+  origin/staging
 
 $ git log --oneline -n 120
+f931f44 ci(opencode): switch to the Flint 40B Free model
+80fa793 docs(research): record OpenCode M15 R&D output
 5accbb0 research(m15): bound the OpenCode exploration and require a report
 f65e9ac docs(research): record OpenCode M15 R&D output
 abcddab feat(research): trigger OpenCode R&D from TRIGGER_OPENCODE
@@ -122,401 +203,291 @@ f67c1f9 ci: include formatter diffs in quality failures
 2e4686b fix(risk): remove unused supervisor import
 10f3866 refactor(risk): split validation paths and expand fault coverage
 cbd74cc feat(risk): add fail-closed Phase 7 risk plane
-5873ba5 Merge pull request #8 from angry0tiger-sudo/feat/phase-6-external-data-nlp
-b5b2f7c docs(phase-6): close stale status and record report-sync CI
 
-$ git branch -r
-origin/chore/enable-v4d-audit-dispatch
-  origin/chore/expose-ai-training-workflow
-  origin/chore/expose-shadow-validation-workflow
-  origin/feat/deap-sample-gates-timeframe-coverage
-  origin/feat/phase-10-reporting-scheduler-public-research
-  origin/feat/phase-9-e2e-final-preparation
-  origin/feat/technical-only-model-approval-shadow
-  origin/fix/main-mypy-errors
-  origin/fix/shadow-hmm-approval-nesting
-  origin/fix/stage-b-feature-availability
-  origin/fix/stage-b-pythonpath
-  origin/main
-  origin/ops/phase-10-public-data-run-2026-10-23
-  origin/release/nobitex-mvp
-  origin/research/adaptive-autonomous-ai
-  origin/research/ai-core-rebuild
-  origin/research/alternative-data-pivot
-  origin/research/autonomous-meta-strategy
-  origin/research/checkpoint-sweep-diagnostic
-  origin/research/crash-recovery-mechanism
-  origin/research/fourarm-runtime-fix-staging
-  origin/research/imitation-learning-agent
-  origin/research/meta-label-economic-experiments
-  origin/research/ml-core-ai-ensemble
-  origin/research/ml-core-ai6-rl-nobitex
-  origin/research/ml-core-ai6-rl-risk
-  origin/research/ml-core-deap-evolution
-  origin/research/ml-core-rebuild
-  origin/research/ml-core-ttm-r2-risk-eval
-  origin/research/ml-core-v4aa-counterfactual
-  origin/research/ml-core-v4ab-cost-frequency
-  origin/research/ml-core-v4ac-cost-optimization
-  origin/research/ml-core-v4ad-threshold-optimization
-  origin/research/ml-core-v4ae-trailing-optimization
-  origin/research/ml-core-v4af-meta-final
-  origin/research/ml-core-v4ah-advanced-ai
-  origin/research/ml-core-v4ai-maker-strategy
-  origin/research/ml-core-v4an-30m-regime
-  origin/research/ml-core-v4an-regime-adaptive
-  origin/research/ml-core-v4ao-donchian
-  origin/research/ml-core-v4ap-diagnostic-sweep
-  origin/research/ml-core-v4aq-ai6
-  origin/research/ml-core-v4d-label-semantics
-  origin/research/ml-core-v4e-hierarchical-target
-  origin/research/ml-core-v4f-feature-engineering
-  origin/research/ml-core-v4g-trend-calibration
-  origin/research/ml-core-v4h-tuning-geometry
-  origin/research/ml-core-v4i-economic-evaluation
-  origin/research/ml-core-v4j-cost-isolation
-  origin/research/ml-core-v4k-trade-management
-  origin/research/ml-core-v4l-confidence-sweep
-  origin/research/ml-core-v4m-tp-sl-sweep
-  origin/research/ml-core-v4n-trailing-stop
-  origin/research/ml-core-v4o-time-exit
-  origin/research/ml-core-v4p-feature-target-rebuild
-  origin/research/ml-core-v4r-economic-architecture
-  origin/research/ml-core-v4s-threshold-calibration
-  origin/research/ml-core-v4t-economic-score
-  origin/research/ml-core-v4v-binary-paradigm
-  origin/research/ml-core-v4x-meta-labeling
-  origin/research/ml-core-v4y-primary-signal
-  origin/research/nobitex-hf-strategy
-  origin/research/nobitex-history-coverage
-  origin/research/opencode-ci
-  origin/research/oracle-teacher-lstm
-  origin/research/phase-b-gap-aware-walk-forward
-  origin/research/proxy-liquidity-test
-  origin/research/rl-trading-agent
-  origin/research/self-evolving-ai
-  origin/research/stage-b-triple-barrier-orderbook
-  origin/staging
+✗ Read  failed [path=/home/runner/work/AliX/AliX/docs/knowledge_base/OPEN_TASKS.md]
+Error: The read tool was called with invalid arguments: SchemaError(Missing key
+  at ["filePath"]).
+Please rewrite the input so it satisfies the expected schema.
+✗ Read  failed [path=/home/runner/work/AliX/AliX/docs/knowledge_base/PROJECT_RULES.md]
+Error: The read tool was called with invalid arguments: SchemaError(Missing key
+  at ["filePath"]).
+Please rewrite the input so it satisfies the expected schema.
+The read tool is misbehaving; I'll use bash to inspect the docs instead.
 
-$ git log --all --oneline --grep='M14\|M13\|M12\|M11\|M10' -n 40; echo '---FILES---'; git log --all --name-only --pretty=format: -- docs | grep -iE 'm1[0-4]|m0[1-9]' | sort -u | head -40
-6613691 ci(m14): switch daily acquisition to TRIGGER_M14 push
-411df53 chore(ci): remove temporary M14 daily acquisition workflow registration
-e98d6ee chore(ci): temporarily register M14 daily acquisition workflow for dispatch
-d382aae chore(ci): remove temporary M14 daily acquisition workflow registration
-2e6a887 chore(ci): temporarily register M14 daily acquisition workflow
-c95028c docs(adr): record M14 daily acquisition blocked by Actions startup
-ceaf4ba fix(ci): restore M14 acquisition workflow expressions and retrigger
-19bb514 docs(adr): record M14 evaluation blocked by missing daily panel
-535bc81 docs(adr): record completed M13 replay and economic NO-GO
-d297b32 docs(adr): record M13 security-gated NO-GO
----FILES---
-docs/adr/ADR-083-m10-donchian-regime-preregistration.md
-docs/adr/ADR-084-m10-donchian-regime-economic-results.md
-docs/adr/ADR-085-m10-1-donchian-optimized-preregistration.md
-docs/adr/ADR-086-m10-1-donchian-optimized-economic-results.md
-docs/adr/ADR-087-m11-mean-reversion-preregistration.md
-docs/adr/ADR-088-m11-mean-reversion-economic-results.md
-docs/adr/ADR-089-m12-ensemble-preregistration.md
-docs/adr/ADR-090-m12-ensemble-economic-results.md
-docs/adr/ADR-091-m13-ttm-r2-dynamic-risk-preregistration.md
-docs/adr/ADR-092-m13-dynamic-risk-evaluation.md
-docs/adr/ADR-094-m14-cross-sectional-momentum-preregistration.md
-docs/adr/ADR-095-m14-economic-evaluation-blocked-data.md
-docs/adr/ADR-096-m14-daily-acquisition-blocked.md
-docs/research/M14_DAILY_ACQUISITION_TRIGGER.txt
-docs/research/M14_DATA_RETRY.txt
-docs/research/M14_DATA_RETRY_FINAL.txt
-docs/research/M14_DATA_RETRY_LOCKED.txt
-docs/research/M14_DATA_TRIGGER.txt
-docs/research/M14_EVALUATION_ARM.txt
-docs/research/M14_EVALUATION_TRIGGER.txt
+$ cat docs/knowledge_base/OPEN_TASKS.md
+# Phase 1 Open Tasks and Deployment Verification
 
-✗ Read docs/adr/ADR-094-m14-cross-sectional-momentum-preregistration.md failed
-Error: File not found: /home/runner/work/AliX/AliX/docs/adr/ADR-094-m14-cross-sectional-momentum-preregistration.md
+# Current repository checkpoint — 2026-10-22
 
-$ git log --all --name-only --pretty=format: -- docs/adr | grep -iE '/ADR-.*-m[0-9]' | sort -u
-docs/adr/ADR-059-regime-m3-ofi-preregistration.md
-docs/adr/ADR-060-regime-m3-ofi-baseline-evaluation.md
-docs/adr/ADR-060-regime-m3-ofi-baseline-results.md
-docs/adr/ADR-062-m5-sentiment-capture-and-preregistration.md
-docs/adr/ADR-063-m5-2-evaluation-execution-blocked-by-dispatch-boundary.md
-docs/adr/ADR-064-m5-2-btcusdt-sentiment-no-go.md
-docs/adr/ADR-066-m6-triple-barrier-3class-preregistration.md
-docs/adr/ADR-067-m6-triple-barrier-3class-evaluation-results.md
-docs/adr/ADR-068-final-endgame-decision-after-m6.md
-docs/adr/ADR-070-m7-cross-sectional-owner-selection.md
-docs/adr/ADR-071-m7-cross-sectional-evaluation-results.md
-docs/adr/ADR-072-m7-cross-sectional-feature-quality-no-go.md
-docs/adr/ADR-073-m7-feature-availability-diagnostic.md
-docs/adr/ADR-074-m7-cross-sectional-lifecycle-closure.md
-docs/adr/ADR-075-m8-microstructure-data-market-eligibility.md
-docs/adr/ADR-076-m8-1-btcusdt-capture-and-correlation.md
-docs/adr/ADR-077-m8-2-btcusdt-public-microstructure-results.md
-docs/adr/ADR-078-m8-3-microstructure-economic-backtest.md
-docs/adr/ADR-080-rnda-m9-data-capture-and-simulator.md
-docs/adr/ADR-081-rnda-m9-segment-58-gap-and-replay-validation.md
-docs/adr/ADR-082-nobitex-rnda-m9-1-final-simulator-results.md
-docs/adr/ADR-083-m10-donchian-regime-preregistration.md
-docs/adr/ADR-084-m10-donchian-regime-economic-results.md
-docs/adr/ADR-085-m10-1-donchian-optimized-preregistration.md
-docs/adr/ADR-086-m10-1-donchian-optimized-economic-results.md
-docs/adr/ADR-087-m11-mean-reversion-preregistration.md
-docs/adr/ADR-088-m11-mean-reversion-economic-results.md
-docs/adr/ADR-089-m12-ensemble-preregistration.md
-docs/adr/ADR-090-m12-ensemble-economic-results.md
-docs/adr/ADR-091-m13-ttm-r2-dynamic-risk-preregistration.md
-docs/adr/ADR-092-m13-dynamic-risk-evaluation.md
-docs/adr/ADR-094-m14-cross-sectional-momentum-preregistration.md
-docs/adr/ADR-095-m14-economic-evaluation-blocked-data.md
-docs/adr/ADR-096-m14-daily-acquisition-blocked.md
+- Verified main HEAD before Phase 7 work: 5873ba52ab827109a0be450670e971796295fa8e (Phase 6 merge commit).
+- Phase 5 PR #6 was subsequently merged at that SHA. Main push CI run #380 / ID 39733266520 passed on the exact main SHA; this evidence is for Phase 5 only.
+- Phase 6 tracking issue: https://github.com/angry0tiger-sudo/AliX/issues/7. Work branch: feat/phase-6-external-data-nlp.
+- Phase 6 tested implementation SHA: `52bc49012a945bf6c3bb411b6a4d3933a9a69aa4`. Push CI [#402 / ID 39809700265](https://github.com/angry0tiger-sudo/AliX/actions/runs/39809700265) and PR CI [#403 / ID 39809712528](https://github.com/angry0tiger-sudo/AliX/actions/runs/39809712528) both passed with Quality and Runtime green. Quality evidence: 131 unit tests passed, 91.18% coverage, 4 Phase 1 safety contracts passed, pip-audit found no known vulnerabilities. Report-sync SHA `416b46ebdbb59eb0f095fc7636368ca6b36de462` also passed Push CI [#404 / ID 39810335179](https://github.com/angry0tiger-sudo/AliX/actions/runs/39810335179) and PR CI [#405 / ID 39810343496](https://github.com/angry0tiger-sudo/AliX/actions/runs/39810343496); both Quality and Runtime jobs green. PR #8 was subsequently merged by the owner at 5873ba52ab827109a0be450670e971796295fa8e; merge confirmed in live GitHub PR metadata.
+- Phase 6 remains mock-only. Live provider rights, approved model/dataset revisions, owner-authorized historical news snapshots, calibration/ablation and durable stores remain open. Champion null; promotion blocked; economic acceptance and trading authorization NO-GO.
 
-$ git show 19bb514:docs/adr/ADR-094-m14-cross-sectional-momentum-preregistration.md 2>/dev/null | sed -n '1,140p'
-# ADR-094 — M14 Cross-Sectional Momentum on Nobitex Altcoins
 
-- **Status:** PREREGISTERED_LOCKED — pending acquisition, Standard CI and economic evaluation
-- **Decision date:** 2026-12-07
-- **Branch:** \`research/nobitex-hf-strategy\`
-- **Prere​​gistration:** \`config/m14/cross_sectional_momentum_preregistration.json\`
-- **Trial ID:** \`NOBITEX-M14-5ALT-RIDGE-TOP2-7D-01\`
-- **Supersedes:** None. M14 is a separate new trial; M13 remains CLOSED_NO_GO and M7 remains CLOSED_NO_GO.
+# Phase 8 checkpoint — local-first Control Plane (implementation candidate)
 
-## 1. Decision and research question
+- Owner-approved branch: feat/phase-8-multitenant-control-plane.
+- Base main SHA: 900eeef90b4e7c1d0e5652fad22f932a2aad9978.
+- Owner Directive: docs/governance/owner-directives/2026-10-22-phase-8.md.
+- ADR: docs/architecture/decisions/ADR-0008-phase-8-local-single-user-control-plane.md.
+- Scope: local token mode, PostgreSQL Control Plane schema, per-Worker SQLite, scoped Worker heartbeat, transactional runtime outbox, and isolated non-trading Compose Worker.
+- Status: in progress; do not claim completion until Push and PR CI pass on exact candidate SHAs.
+- No Freqtrade Worker, real exchange key, exchange/provider request, live/dry-run/paper session, order operation or host-network change is authorized.
+- Trading authorization remains NO-GO; order_permission remains false.
 
-Authorize one PRE-HACK, public-Nobitex-only experiment testing whether a simple cross-sectional Ridge model can rank five fixed USDT altcoins by their next seven-day return. BTCUSDT is a benchmark only and is never eligible for a model target or portfolio position.
+# Phase 4 checkpoint — merged; economics remain blocked
 
-M13's TTM-R2 dynamic-risk variant remains closed as NO-GO. M14 changes the asset universe and forecasting problem; it does not reopen or tune M13.
+- Phase 4 PR #4 was merged by the owner on 2026-10-22; merge commit and current main at Phase 5 start: `f553daa742e09c66c054f4566a22491fcfaa80a7`.
+- Final pre-merge exact-head CI: [run #333 / ID 39725145516](https://github.com/angry0tiger-sudo/AliX/actions/runs/39725145516), on `3987dbc3084c456dd8cf8eb5709bee6f480dc18a`; both quality and runtime smoke passed. The Phase 4 synthetic artifact was explicitly mechanics-only.
+- Canonical MRD/Roadmap remain under `docs/knowledge_base/`; earlier architecture/roadmap copies are retained.
+- Phase 4 economic acceptance: **NO-GO**. Champion remains null and promotion is blocked; no trading is authorized.
 
-The hypothesis is that a simple pooled Ridge model using seven-day momentum, thirty-day realized volatility and seven-day quote-notional liquidity can identify two relatively strong altcoins over the next seven days. The result is exploratory PRE-HACK evidence, not a holdout confirmation.
+# Phase 5 tracking checkpoint — owner-authorized, offline only
 
-## 2. Fixed universe and data authority
+- Owner directive: `docs/governance/owner-directives/2026-10-22-phase-5.md`.
+- Architecture decision: `docs/architecture/decisions/ADR-0005-phase-5-plan-b.md`; isolated MRD section 4.6 Plan B services; no DeepAlpha imports or Freqtrade core patches.
+- Tracking issue: https://github.com/angry0tiger-sudo/AliX/issues/5.
+- Branch: `feat/phase-5-triple-barrier-meta-labeling`; base at Phase 5 start: `f553daa742e09c66c054f4566a22491fcfaa80a7`.
+- Tested code SHA: `59ab355a04c9b9e6452bb4767b81d4c0fab7f3a2`; [CI run #369 / ID 39729707614](https://github.com/angry0tiger-sudo/AliX/actions/runs/39729707614) passed both quality and runtime smoke.
+- Evidence: 111 unit tests passed, 91.38% coverage against 90% required, 4 Phase 1 safety contracts passed; compile/Ruff/strict Mypy/Bandit/dependency lock/pip-audit/import-linter/Xenon/docs validation all passed. Runtime smoke used pinned Freqtrade 2026.7 with closed configuration and no exchange connection.
+- Latest exact-code synthetic artifact: [ID 12404705949](https://github.com/angry0tiger-sudo/AliX/actions/runs/39729707614/artifacts/12404705949). It records 1,400 synthetic candles, a VALID shared Data Quality Gate fingerprint, 800 OOF primary predictions, 800 Triple-Barrier events, and 3 evaluated meta folds; JSON model reload max score difference was 0.0.
+- Synthetic mechanics only: the historical-rate score baseline beat Meta-Label Brier/log-loss in all evaluated folds, and the filtered proposal mean net return was more negative than the unfiltered mean in all evaluated folds. These values are not market evidence.
+- Historical dataset/source/license/hash is not approved; economic acceptance criteria are not pre-registered. Economic acceptance remains **NO-GO**. Champion null; `promotion_status=BLOCKED_NO_ECONOMIC_GATE`; trading authorization NO-GO.
+- Closure update (2026-10-22): PR #6 was subsequently merged into main at ce360a770586e76dc5a0f7b2421a371322e6d738. Historical synthetic metrics remain mechanics-only and are not market-performance evidence.
+- No exchange/provider requests, downloads, order writes, notifications, paper/live/dry-run sessions, or host networking changes are authorized or performed.
 
-### Tradable universe
+# Phase 3 contract/CI checkpoint
 
-Exactly these five Nobitex Spot USDT pairs are registered:
+- Implementation candidate SHA: `a3c5a7e2748e47021b3f8eb52f5f694ef9d75517`.
+- [Push CI 39717114585](https://github.com/angry0tiger-sudo/AliX/actions/runs/39717114585) and
+  [PR CI 39717119556](https://github.com/angry0tiger-sudo/AliX/actions/runs/39717119556): success.
+- Evidence: 91 unit tests passed; 92.62% coverage; 4 Phase 1 safety/dependency
+  contracts passed; Mypy, Ruff, Bandit, pip-audit, import-linter, Xenon and
+  Freqtrade safe-config smoke passed.
+- Scope includes versioned quality contracts, fail-closed connectivity status
+  and failover diagnostics, strategy-level OHLCV gating, and the local system
+  test runbook. No live data/provider or host networking was exercised.
+- Remaining gates: owner-run local system tests; current provider schemas and
+  licence/rate-limit review; live egress/DNS/TLS authentication review; future
+  FreqAI inference wiring; reconciliation before route switch/retry; owner review.
+- Report/acceptance follow-up SHA `101c67dbcba5b773616e6664425e96c05c0b1c43`:
+  push CI [39717394080](https://github.com/angry0tiger-sudo/AliX/actions/runs/39717394080)
+  and PR CI [39717398121](https://github.com/angry0tiger-sudo/AliX/actions/runs/39717398121)
+  both completed successfully.
+- These checks establish the contract/CI foundation only; no live data provider,
+  order write, Bale send or host-network activation was exercised.
 
-- ETHUSDT
-- ADAUSDT
-- XRPUSDT
-- DOGEUSDT
-- LINKUSDT
 
-BTCUSDT is excluded from selection and holdings. It is used only as a benchmark, sourced from the already committed immutable file:
 
-- Path: \`data/nobitex/prehack/nobitex-btcusdt-1h.csv\`
-- Required SHA-256: \`0aa13607d1da68c4720919f233635bb33d34048e5bd67d3ecc2ce9bb7c2b462e\`
+## Phase 2 contract/CI checkpoint
 
-### Source and immutable time boundary
+- Contract implementation commit `8743469f5f072ea482e5d016859ebd7e8d32a92c`
+  passed push CI run [39669097682](https://github.com/angry0tiger-sudo/AliX/actions/runs/39669097682)
+  and pull-request CI run [39669102977](https://github.com/angry0tiger-sudo/AliX/actions/runs/39669102977).
+- Evidence: 70 unit tests passed, 92.30% coverage, 4 separate Phase 1 safety/
+  dependency contract tests passed; strict Mypy, security, dependency, architecture,
+  complexity, and Freqtrade safe-config gates passed.
+- The PR's docs/template-updated SHA must pass its own workflow before this
+  checkpoint is considered current for that exact SHA.
+- The gates for live schema/market verification, authorized read-only account
+  reads, Freqtrade boundary compatibility, reconciliation/recovery, and
+  Novaryn license/provenance remain open.
 
-All five altcoin daily OHLCV series must come only from the public Nobitex endpoint:
 
-- \`GET https://apiv2.nobitex.ir/market/udf/history\`
-- \`resolution=D\`
-- No credentials or private endpoint.
 
-The acquisition window is frozen to the existing PRE-HACK boundary:
+## Phase 2 — Spot/USDT contract integration (in progress)
 
-- Start request: \`2021-10-31T20:30:00Z\` (\`1635712200\`)
-- End request: \`2025-06-17T20:30:00Z\` (\`1750192200\`)
+- AliX Phase 2 has started from the owner-approved Phase 1 HEAD.
+- The current implementation remains mock-only: typed order/balance snapshots,
+  partial-fill classification, precision/minimum/maximum validation, read retry
+  policy, and pagination checks are contract helpers, not a live Nobitex client.
+- Do not enable any order-write path or claim market metadata is verified from
+  fixtures. No order submission/cancellation or live API call is permitted in CI.
+- Open Phase 2 gates: validate current official API payloads and USDT markets in
+  an authorized read-only environment; exercise fills/fees/status/limits and rate
+  limits; test restart reconciliation and unknown submission outcomes; prove
+  the single Freqtrade -> adapter -> Nobitex execution boundary without
+  modifying Freqtrade core; resolve source license/provenance.
 
-No candle after the PRE-HACK cutoff may be requested, persisted or read. The new capture is restricted to the five altcoins; BTC is not recaptured. Per-symbol CSV files, SHA-256 sidecars and one aggregate manifest are retained under \`data/nobitex/prehack/m14/\` in an append-only Git commit. The workflow fails closed if that destination is already populated.
 
-Nobitex's published UDF documentation identifies \`D\` as the daily resolution and states a maximum of 500 candles per response. The acquisition therefore uses bounded overlapping requests smaller than this limit, deduplicates identical boundary candles and rejects conflicting duplicates. A native gap is recorded, never interpolated or backfilled.
 
-For each fixed asset, the final manifest must disclose actual earliest/latest timestamps, row count, history span, missing daily intervals and the CSV SHA-256. The two-year test is measured independently for every altcoin. If any history is shorter than 730 days, the shortfall is reported; the evaluator may use only the actual fixed-universe common history. It must not drop or replace an asset. If the common panel cannot meet the locked training protocol, the result is BLOCKED_DATA and economic metrics are N/A.
+## Novaryn source and adapter provenance
+- Reference repository: https://github.com/angry0tiger-sudo/Novaryn
+- Inspected commit: `54e66ad40b5a7e422002619f7dad9378ecdf09f9`.
+- Status: source contract and selected deterministic behaviors are mapped into `integrations/nobitex/adapter.py`; no full source-module copy was made.
+- Remaining blocker: obtain and record authoritative source license/provenance and compatibility approval before any further literal code reuse.
+- The adapter has no default HTTP transport and no order-write path. `submit_order` always raises `LiveExecutionDisabled`.
 
-## 3. Locked features, model and target
+## Local/authorized Nobitex market verification
+- Status: NEEDS AUTHORIZED RUNTIME REVIEW.
+- Sample data: `config/environments/market-whitelist.sample.json`.
+- Structural contract: `config/environments/market-whitelist.schema.json`.
+- The sample contains no markets and is not an approved trading whitelist.
+- The read-only market-stats and USDT symbol resolution behavior are unit-tested with injected fakes only.
+- Before any later phase enables an actual market, verify current official market metadata, symbol/precision/limits, quote/base currency, trading availability, and credentials from an authorized environment. Record the evidence and review timestamp.
+- GitHub CI does not call the live Nobitex API.
 
-The model is \`StandardScaler + Ridge(alpha=1.0)\`, fitted as a pooled panel over the five altcoins only and refitted at each seven-day rebalance. Scaling parameters are fitted on that rebalance's training rows only.
+## Bale reporting integration
+- Bale client: BaleIO pinned to immutable commit `66be3000af6e62332e1764f227aed64847a0d9ba`.
+- Default chat ID: `832112407`; override using `BALE_CHAT_ID`.
+- Bot token remains a runtime secret in `BALE_BOT_TOKEN`; `ALIx_REPORTING_ENABLED=false` remains the default.
+- Status: mock transport, allowlist, error handling and cleanup are covered by unit tests. No real Bale message has been sent.
+- Remaining deployment gate: authorize a real-token send to the intended allowlisted chat and record the result without logging credentials.
 
-| Feature | Fixed definition |
-|---|---|
-| Seven-day momentum | \`close[t] / close[t-7] - 1\` |
-| Thirty-day realized volatility | Sample standard deviation of the last 30 daily log returns, annualized by \`sqrt(365)\` |
-| Seven-day liquidity | \`log1p(sum(close * base_volume))\` across the last seven daily candles, i.e. quote-notional USDT turnover |
+## VPN / proxy / tunnel operations
+- Status: route selection/failover is unit-tested using injected health and activation callbacks.
+- No OS networking changes, VPN process starts, proxy activation or tunnel creation has happened in CI.
+- Remaining deployment gate: verify the approved clients and recovery behavior in an authorized target environment before enabling any activation callback that mutates host/network state.
 
-The target is the seven-day simple return from the next daily candle open to the open eight daily timestamps after the feature candle: \`open[t+8] / open[t+1] - 1\`.
+## Freqtrade runtime
+- Version baseline: `freqtrade==2026.7`, aligned with Novaryn's documented integration contract.
+- Runtime smoke test installs Freqtrade, runs its version command and loads the strategy while checking dry-run/stopped/zero-trade/empty-credential defaults. It does not contact an exchange.
+- Remaining deployment gate: verify the complete Novaryn-compatible exchange boundary, candles/balances/open-order reads and order reconciliation/recovery before considering any production runtime.
 
-At decision timestamp \`t\`, only training samples whose forward-label exit timestamp is no later than \`t\` may be used. This imposes the registered eight-day label-maturity embargo and prevents overlapping future labels from entering the current fit.
+## Provider/model/data licensing
+- Status: OPEN pending authoritative source evidence.
+- Record provider/model name, immutable version, license, permitted commercial use, redistribution constraints and source URL before adding external model/data artifacts.
+- Package availability does not by itself imply license approval.
 
-## 4. Locked portfolio and execution
+## Dependency reproducibility
+- Direct dependencies are pinned in `requirements.txt`; the transitive lock is committed in `requirements.lock`.
+- CI performs a clean resolver dry run, regenerates the lock constrained by the committed pins, diffs it, and audits the locked dependency set.
+- Continue upgrading only through passing CI. Do not bypass failed audits with blanket exclusions.
 
-At each seven-day decision timestamp, rank all five assets by finite predicted return and buy exactly the two highest-scoring symbols. Predictions do not need to be positive. Ties are resolved by ascending symbol. Each selected asset receives 50% of portfolio NAV.
+## Starter Kit integrity
+- The original archive remains unchanged at repository root.
+- `artifacts-manifest/starter-kit.json` pins both Git blob SHA-1 and SHA-256.
+- The validator recomputes both checksums, verifies ZIP integrity and required embedded documents, and validates the market whitelist sample against its JSON Schema.
 
-The model sees the completed daily candle. Entry is at the next daily candle open. The holding window consists of seven daily bars. A position exits at the first 10% stop, 20% take-profit, or the scheduled time exit at the open after the seventh holding bar.
 
-Execution is deliberately conservative:
-- An opening gap through the stop exits at the opening price.
-- When stop and target both appear touched in one daily bar, the stop is assumed to occur first.
-- A stop fills at its stop price; a target fills at its target price.
-- If neither is touched, the position exits at the scheduled time-exit open.
+# Phase 10 checkpoint: scheduler, reporting contracts and public market research
 
-No weekly cohorts may overlap. If either selected asset lacks a complete contiguous seven-day execution path, the entire cohort is skipped. Costs are round-trip 50 bps and 90 bps; the full scenario cost is subtracted once from each completed trade return.
+- Tracking issue: https://github.com/angry0tiger-sudo/AliX/issues/13.
+- Base main SHA: `7893c87a8eea7fc10cf91b7cac3d891797b1f9e5`.
+- Owner Directive: `docs/governance/owner-directives/2026-10-23-phase-10.md`.
+- ADR: `docs/architecture/decisions/ADR-0010-phase-10-reporting-scheduler-public-research.md`.
+- Status: IN PROGRESS / NO-GO pending exact-head CI and review of market-data artifacts.
+- Public Nobitex OHLCV retrieval is a manual GitHub Actions workflow. CSV/manifest/research report remain workflow artifacts, not source-controlled market history.
+- Scheduler state is persisted by schedule slot with a lease, bounded retry/backoff and run history; SQLite is one-host only and PostgreSQL is the shared-store option.
+- Freqtrade and synthetic-ledger adapters are read-only. The Phase 9 ledger remains SYNTHETIC_ONLY / NOT_RECONCILED. An account snapshot and reconciled decision/order linkage are not yet provided.
+- The current AliX strategy scaffolds remain signal-free. Walk-forward output is a fixed-horizon research rule, not a full Freqtrade/RiskGate execution test.
+- `Champion=null`, `order_permission=false`, promotion blocked and trading authorization NO-GO remain mandatory. Phase 10 PR must not be merged without separate explicit owner authorization.
 
-## 5. Walk-forward protocol and economic gates
+$ cat docs/knowledge_base/PROJECT_RULES.md
+# AliX Project Rules
 
-The OOS window begins at the first seven-day rebalance at least 365 calendar days after the first common valid feature timestamp. The model is refitted at every rebalance using only matured labels. The OOS window is reported in four chronological contiguous folds; fold deletion is prohibited. Folds are diagnostic and do not add gates beyond the three owner-specified economic gates.
+> دستورات مالک همواره بالاتر از اسناد است، تحویل فازها باید End-to-End باشد و هیچ فازی نباید نیمه‌کاره رها شود.
 
-Each cost scenario must independently pass:
+## Authority and change control
+- The project owner is the final authority for product and architecture decisions. Record material directives in `docs/governance/owner-directives/` with impact, affected documents, tests, and resulting commit.
+- This document does not override platform safety, law, or security controls.
+- Do not silently reinterpret a direct owner instruction. If it conflicts with a safety boundary or an immutable technical constraint, document the exact conflict and the smallest safe alternative.
 
-- \`NetPF >= 1.10\`
-- \`Completed asset trades >= 50\`
-- \`MaxDD <= 15%\`
+## Delivery gates
+- A phase is complete only when its acceptance criteria are documented, implemented, tested, and evidenced by a green CI run on the exact candidate commit.
+- No partial phase is to be represented as complete. Open blockers must remain visible in the phase report.
+- Never claim a test or workflow passed without reading its actual result.
 
-Overall acceptance requires all three gates at both 50 and 90 bps. NetPF is computed from completed asset-level net simple returns. MaxDD is measured on the compounded OOS portfolio NAV, where each weekly cohort return is the equal-weight average of the two net trade returns.
+## Trading and external services
+- All CI, development, integration, and demonstration tests MUST use mocks, fixtures, backtests, or paper/dry-run mode.
+- No live orders, real exchange credentials, or live external-service writes are permitted from GitHub Actions.
+- Never commit tokens, passwords, private keys, account identifiers, or real .env files.
+- Default exchange connectivity and order execution must fail closed when configuration, market metadata, risk approval, or data quality is missing.
+- Do not invent exchange market pairs or claim the Novaryn adapter is compatible until its canonical URL, pinned commit, license, and contract tests are verified.
 
-## 6. Execution controls and safety
+## Dependency and data governance
+- Pin direct dependencies and record the Python/runtime compatibility matrix. Revalidate licenses and upstream compatibility before release.
+- Register every external data provider, model, dataset, and API with license/terms, rate limits, retention, and fallback behavior.
+- Model outputs are proposals, never risk approvals. Hard risk limits and kill switches remain independent of model confidence.
 
-All fitting, data acquisition and evaluation are authorized only inside GitHub Actions. Local execution is not authorized. The workflow must:
-- run Standard CI before any public data acquisition or M14 fitting;
-- use only Nobitex public GET history for the five altcoins;
-- use the existing BTC PRE-HACK CSV only as benchmark;
-- reject any timestamp after the fixed cutoff;
-- never read Holdout or Post-hack files;
-- perform no private API call, order submission, paper order or paid service;
-- leave \`main\` unchanged.
+## Review evidence
+- Each phase report records commit SHA, acceptance criteria, CI run URL/status, test evidence, known limitations, dependency/model hashes where relevant, and explicit GO/NO-GO.
 
-The strategy is research-only regardless of economic result:
 
-- \`Champion = null\`
-- \`order_permission = false\`
-- \`trading_authorization = NO-GO\`
-- \`private_api_calls = 0\`
-- \`real_order_attempts = 0\`
-- \`paper_orders = 0\`
-- \`holdout_access = false\`
-- \`posthack_access = false\`
-- \`main_branch_modified = false\`
-
-## 7. Pre-outcome change control
-
-The registered universe, features, Ridge alpha, target, weekly cadence, ranking, equal weights, barrier levels, execution rules, costs, folds and economic gates are frozen before M14 evaluation. Any change requires a new preregistration and trial identity before observing M14 results. A data shortfall must be reported; it is not permission to change the universe or search another source.
+## Phase 10 reporting and public market research
+- The manual Nobitex workflow may read only documented public OHLCV and public-price GET endpoints without credentials; source data and SHA256 manifest are retained as Actions artifacts.
+- Public price history is not account, balance, order, fill, or fee-tier truth.
+- The observation workflow always abstains and is not a Freqtrade/Paper order lifecycle.
+- Reporting is READY only when trade, decision and account snapshots are linked and explicitly reconciled. Otherwise it must be DEGRADED with uncertified financial metrics.
+- Scheduler idempotency is per scheduled slot. Exactly-once external delivery is not claimed.
 
 # M15
 
-## 0. Scope and assumptions
-
-I used only the four permitted sources plus one `git show` of M14's preregistration: `OPEN_TASKS.md`, `PROJECT_RULES.md`, the last 120 commits, and remote branches. M14 is documented (`ADR-094`, blocked by missing daily data). M3 and M5–M13 are inferred from ADR filenames and commit messages visible in git history; M1, M2 and M4 are inferred from branch names (`ml-core-rebuild`, `v4-label-semantics`, `rl-trading-agent`). Treat those as inference, not verified ADR reads.
-
-Standing assumptions: Nobitex spot only; IRT pairs; no shorting, no margin beyond 1x; no paid data; public UDF OHLCV (`GET https://apiv2.nobitex.ir/market/udf/history`, fields `t,o,h,l,c,v`); history bounded to the M14 PRE-HACK window 2021-10-31 → 2025-06-17. Fee assumption: 0.20% per side = 40 bps round trip (Nobitex tier-dependent; verify before running), plus 5 bps/side spread/slippage = **50 bps base round-trip cost**, **90 bps stress**. Thus minimum gross edge is **50 bps** (base) and **90 bps** (stress) per completed trade.
+Scope note: this report draws only on `docs/knowledge_base/OPEN_TASKS.md`, `docs/knowledge_base/PROJECT_RULES.md`, `git log -n 120`, and `git branch -r`. Untraceable items are marked inferred.
 
 ## 1. Failure taxonomy
 
-**Leakage / label construction**
+Grouped by failure mode; bullets are core idea -> why it failed -> reusable lesson.
 
-- **M2 — Feature/label rebuild (`v4d`, `v4f`, `v4p`):** redefined targets and features to rescue weak models -> overlapping forward labels and target changes contaminated train/test -> lock label horizon, purge and embargo before searching features.
-- **M6 — Triple-barrier 3-class meta-labeling:** barrier labels plus a meta-classifier -> overlapping events and ambiguous first-touch rules leaked future touches into training -> event independence and purging matter more than classifier choice.
+- Leakage: Triple-barrier meta-labeling (Phase 5): future-anchored barrier labels on synthetic mechanics. Failed on synthetic-only data. Lesson: purge/embargo before any label use.
+- Weak signal: Transformer/TCN core rebuilds: deep sequence models on short IRT candles. Failed: no stable cross-section to learn. Lesson: simple rank baselines first.
+- Weak signal: Imitation learning / oracle-teacher LSTM: teacher trades unavailable at zero budget. Failed: no supervision source. Lesson: self-labels need strong priors.
+- Cost drag: Meta-label economic experiments: filtered proposals had worse mean net return than unfiltered. Lesson: cost-aware evaluation is the product, not an add-on.
+- Cost drag: Cost isolation / trade-management sweeps: assumed slippage/fee realism. Failed: assumed-vs-realized gap. Lesson: measure from free endpoints.
+- Overfitting: Hyperparameter/checkpoint/TP-SL/confidence sweeps: multiplicity without correction. Lesson: pre-register and use deflated Sharpe.
+- Overfitting: RL agents (rl-trading-agent, ai6-rl branches): sparse reward/horizon mismatch plus overfitting. Lesson: fixed-horizon economics first.
+- Non-stationarity: Regime-adaptive branches (M4an, M4an-30m): in-sample regime labels. Failed: optimism. Lesson: OOS regime validation.
+- Data scarcity: Alternative-data / HF / history-coverage branches: free-source ceilings. Lesson: measure coverage before labeling.
+- Execution mismatch: Stage-B triple-barrier orderbook / execution experiments: no free order-book source. Lesson: simulate from OHLCV only.
 
-**Weak signal / no economic edge**
-
-- **M1 — ML-core supervised baseline:** OHLCV features predicting direction -> OOS edge smaller than costs -> single-asset OHLCV point prediction is close to efficient; demand a mechanism, not another model.
-- **M3 — Regime + OFI:** classify regimes from order-flow -> regime labels unstable and the conditional response was never tradeable -> regime detection without a fixed action rule adds parameters, not edge.
-- **M7 — Cross-sectional feature quality:** rank altcoins by features -> only a handful of assets, thin history, poor feature availability -> five names are not a cross-section; require many independent bets or a time-series design.
-- **M10 — Donchian regime, then M10.1 optimization:** breakout with regime filter -> gross breakout edge below 50–90 bps, optimization moved the peak -> pre-register cost-aware rules, do not sweep parameters.
-- **M11 — Mean reversion:** single-asset z-score reversion -> failed net of costs and during trends -> reversion needs a volatility conditioner and an explicit cost budget.
-- **M12 — Ensemble:** combine model families -> members were highly correlated and shared the same features -> ensembling correlated weak signals cannot manufacture edge.
-- **M13 — TTM-R2 dynamic risk:** sequence model plus dynamic risk sizing -> no stable OOS improvement; model/licensing and compute burden -> bigger models do not fix labels or economics.
-
-**Cost drag / execution mismatch**
-
-- **M4 — RL / imitation agent:** optimize simulated reward -> policy overfit the simulator and ignored realistic fills -> execution and fees must be inside the environment, not added afterwards.
-- **M8 — Microstructure (BTCUSDT OFI):** public-feed imbalance and correlation study -> signal decayed, and the data was USDT, not IRT -> free offline microstructure cannot supply the depth and latency needed.
-- **M9 — RNDA capture/simulator:** replay captured data -> simulator/replay gap and security-gated NO-GO -> simulator fidelity is a hypothesis to test, not a given.
-
-**Non-stationarity / data scarcity**
-
-- **M5 — Sentiment/external data:** map external sentiment to BTCUSDT -> free, point-in-time, licensed history was unavailable and dispatch was blocked -> external data needs point-in-time licensing and history before it enters a backtest.
-- **M14 — Cross-sectional momentum (5 USDT alts, Ridge, 7d):** rank alts by predicted 7-day return -> daily panel acquisition never completed, so `BLOCKED_DATA`; also a five-asset, regime-dependent cross-section -> data availability is a gate; do not freeze a design you cannot feed.
+That is 10 grouped bullets covering prior paths; Phase 5/8/10 NO-GO mechanics are documented, branch-level attribution is inferred.
 
 ## 2. Three new paths
 
-### M15-A — Tehran calendar/session seasonality on BTCIRT
+### M15-R1 — Cross-sectional rank momentum (CS-R)
 
-**Hypothesis:** BTCIRT's mean net return during one pre-registered Tehran-time window (Thursday 20:00 → Friday 12:00) exceeds its return outside that window by at least 50 bps per trade, OOS.
+- ID/title: M15-R1 — Cross-sectional rank momentum.
+- Hypothesis: A cross-sectional percentile-rank momentum signal on BTCIRT/ETHIRT 1h bars will yield positive cost-adjusted out-of-sample net Sharpe.
+- Why new: prior paths used absolute-return labels or learned regimes; cohort rank normalization is a new combination (inferred overlap risk with M4p/M4y).
+- Market/tf: BTCIRT + ETHIRT, 1h; rationale: deepest IRT books.
+- Data: free public Nobitex OHLCV via Phase 10 workflow artifact / public candles endpoint; depth to be measured at run; gaps: weekend/holiday candles, no order book, price endpoint not fee/fill truth.
+- Features: mom_30, vol_30, vol_z_30, mom_rank_cohort, vol_rank_cohort (explicit list).
+- Label: forward 30-bar return from t+1 close; rank within cohort; long if rank > 0.5 (pre-registered).
+- Signal/position: enter at close of t when rank > 0.5; exit at t+30 close; fixed sizing; max leverage 1.0.
+- Cost model: round trip = 2*fee + 2*slippage; assumptions fee = 0.1% taker-equivalent, slippage proxy = 5bp; break-even gross edge = 0.30% (assumption, remeasured at run).
+- Validation: 3 folds, purge 60, embargo 30; OOS final 20%; <=3 trials; MTC deflated Sharpe; pre-registered success: OOS net SR > 0, PF > 1.25, adjusted DSR > 0 at alpha 0.10.
+- Kill: OOS net <= 0 after cost, PF <= 1.0, trades < 60, adjusted p > 0.10 -> stop.
+- Effort: 3 person-days; CPU-only rank features + logistic regression, hours.
+- Main risk: slippage proxy invalid on thin IRT names.
 
-**Why new:** no prior path tests calendar/session effects. This is not ML, regime, trend, reversion, sentiment or cross-sectional momentum; the signal contains no price information.
+### M15-R2 — Break-even economic simulation
 
-**Market/timeframe:** BTCIRT, 1-hour bars, 2021-10-31 → 2025-06-17 (~32k bars). One-hour bars are needed to isolate the window; daily bars cannot.
+- Hypothesis: A fixed simple momentum rule simulated end-to-end from free Nobitex OHLCV plus inferred fee/slippage yields a minimum gross edge; below it, abstain.
+- Why new: prior cost paths isolated components; no single break-even number from pure OHLCV + public stats (inferred).
+- Market/tf: BTCIRT + ETHIRT, 15m.
+- Data: free public sources; depth TBD; gaps as R1.
+- Features: ret_20, atr_20.
+- Label: fixed 20-bar forward return; exit at t+20.
+- Signal/position: long-only momentum, enter close t, exit t+20; fixed sizing; max leverage 1.0.
+- Cost model: end-to-end net PnL; break-even gross edge from round trip (2*fee + slippage); flagged assumptions fee = 0.1%, slip = 5bp -> ~0.30%.
+- Validation: single pre-registered hypothesis; OOS final 25%; DSR for single test; success: OOS net > 0 after cost, >=30 trades, adjusted DSR > 0.
+- Kill: OOS net <= 0 after cost -> NO-GO.
+- Effort: 2 person-days; trivial compute.
+- Main risk: trivial signal makes this a cost measurement, not strategy measurement.
 
-**Data:** Nobitex UDF `resolution=60`, fields above; convert UTC to `Asia/Tehran`. Known gaps: Nobitex maintenance and low-liquidity bars. No external source.
+### M15-R3 — Regime-independent volatility-scaled fixed horizon
 
-**Features:** `dow` (0–6), `hour` (0–23), `is_friday_window`, `is_weekend`, `log_return_lag1` (control), `realized_vol_20d` (reporting only). No fitted model.
-
-**Label:** return from the open of the first bar in the window to the close of the last bar; 16-hour horizon. Signal is deterministic calendar data, so there is no look-ahead; entry uses the next bar open.
-
-**Signal/position:** long 100% BTCIRT inside the window, flat otherwise; one position, 1x maximum, no leverage. Entry/exit at bar open/close with one-bar execution delay.
-
-**Cost:** 50 bps base, 90 bps stress; break-even gross edge 50/90 bps per trade.
-
-**Validation:** four expanding yearly OOS folds (2022, 2023, 2024, 2025-H1); purge 1 day; no training. Primary trial count = 1, but family correction uses N=15 (M1–M15) with deflated Sharpe; add 1,000 circular-shift permutations of weekday labels. Report OOS Sharpe, NetPF, maxDD and permutation p-value.
-
-**Pre-registered success:** OOS net Sharpe ≥ 0.7, NetPF ≥ 1.10, maxDD ≤ 20%, ≥ 150 trades, permutation p < 0.05, and net Sharpe above BTCIRT buy-and-hold.
-
-**Kill:** OOS Sharpe < 0.3, p > 0.10, < 100 trades, or edge < 50 bps net.
-
-**Effort:** 2–3 person-days; < 10 CPU-minutes; CPU-only feasible.
-
-**Main risk:** calendar effects are weak and multiple-testing-prone; Iranian holiday calendars and Nobitex outages can create spurious seasonality.
-
-### M15-B — Rial-devaluation momentum: USDTIRT as a timing signal for BTCIRT
-
-**Hypothesis:** when the 14-day log return of USDTIRT exceeds +2%, the next 7-day BTCIRT net return is positive and exceeds its unconditional mean by at least 50 bps OOS.
-
-**Why new:** prior paths used BTC price, regimes, sentiment, microstructure or ML. None used the on-exchange IRT/USDT cross-rate as the primary signal. It is not M14 (USDT momentum on alts), M3 (regime OFI) or M5 (external sentiment). It is a single-venue, long-only timing rule, not arbitrage.
-
-**Market/timeframe:** BTCIRT and USDTIRT, daily bars, same 2021-10-31 → 2025-06-17 window (~1,300 days). Daily because devaluation pressure is slow-moving.
-
-**Data:** Nobitex UDF `resolution=D` for BTCIRT and USDTIRT. Check USDTIRT's actual start date; record gaps when the USDT market was halted. No external data.
-
-**Features:** `usdtirt_ret_14d`, `usdtirt_ret_30d`, `implied_btcusd = BTCIRT/USDTIRT` (diagnostic only), `btcirt_mom_7d` (control), `btcirt_vol_30d` (control). Fully enumerable; no text or on-chain data.
-
-**Label:** BTCIRT log return from `open[t+1]` to `open[t+8]`. Use weekly non-overlapping samples only; 7-day label-maturity embargo; fixed threshold means no training leakage. If a logistic/ridge variant is fitted, purge 7 days around each fold.
-
-**Signal/position:** long 100% BTCIRT when the 14-day USDTIRT return > +2%; otherwise flat. Enter at next daily open; reevaluate weekly; exit after seven days or when the signal turns off. One position, 1x maximum.
-
-**Cost:** 50 bps base, 90 bps stress; break-even gross edge 50/90 bps per trade.
-
-**Validation:** OOS starts 2022-10 after a 365-day warmup; four expanding folds; 7-day purge/embargo; N=1 primary, N=15 family deflated Sharpe; block bootstrap with 7-day blocks (1,000 draws).
-
-**Pre-registered success:** OOS net Sharpe ≥ 0.8, NetPF ≥ 1.15, maxDD ≤ 20%, ≥ 40 weekly trades, deflated-Sharpe p < 0.05, and net Sharpe above BTCIRT buy-and-hold.
-
-**Kill:** < 30 trades, signal frequency outside 30–70%, OOS Sharpe < 0.3, or no edge at 90 bps.
-
-**Effort:** 3–4 person-days; < 15 CPU-minutes; CPU-only feasible.
-
-**Main risk:** USDTIRT may be administratively managed, so the signal could proxy for Iranian FX policy rather than tradeable BTC demand; the relationship may be non-stationary.
-
-### M15-C — Defensive low-volatility basket among Nobitex IRT alts
-
-**Hypothesis:** the two lowest 30-day-realized-volatility IRT altcoins, equal-weighted and rebalanced every 28 days, achieve OOS net Sharpe ≥ 0.8 and beat the equal-weight five-coin basket.
-
-**Why new:** M7 and M14 were cross-sectional return prediction/momentum; this is a defensive risk-premium factor with no return forecast and no ML. It is also distinct from M10 trend and M11 single-asset reversion.
-
-**Market/timeframe:** ETHIRT, ADAIRT, XRPIRT, DOGEIRT, LINKIRT, daily bars, 2021-10-31 → 2025-06-17, 28-day rebalance because volatility is slow-moving.
-
-**Data:** Nobitex UDF `resolution=D` for each pair. Require ≥ 730 days of common history and reject/record gaps; never interpolate. If fewer than four assets qualify, return `BLOCKED_DATA`.
-
-**Features:** `realized_vol_30d` (annualized), `median_quote_volume_30d = median(close × base_volume)`, `ret_7d` (control), `days_since_listing`. Enumerable.
-
-**Label:** next 28-day simple return from `open[t+1]` to `open[t+29]`; non-overlapping monthly cohorts; 28-day embargo. Ranking rule uses no future data.
-
-**Signal/position:** at each 28-day boundary rank ascending by 30-day volatility; buy the two lowest at 50% NAV each; skip the cohort if either lacks a complete execution path; flat if fewer than two eligible. Long-only, 1x maximum.
-
-**Cost:** 50 bps base, 90 bps stress; break-even gross edge 50/90 bps per trade.
-
-**Validation:** OOS after 365 days; four expanding yearly folds; 28-day purge; N=1 primary, N=15 family deflated Sharpe; monthly block bootstrap.
-
-**Pre-registered success:** OOS net Sharpe ≥ 0.8, NetPF ≥ 1.10, maxDD ≤ 25%, ≥ 24 rebalances, deflated-Sharpe p < 0.05, and above the equal-weight five-coin basket.
-
-**Kill:** < 4 assets with ≥ 730 days, < 18 rebalances, OOS Sharpe < 0.3, or underperformance versus equal-weight.
-
-**Effort:** 5–7 person-days; < 30 CPU-minutes; CPU-only feasible.
-
-**Main risk:** short altcoin histories and thin IRT liquidity make “low volatility” a proxy for illiquidity or survivorship; delisted coins must be retained, not silently dropped.
+- Hypothesis: A volatility-scaled fixed-horizon signal survives embargoed walk-forward and bootstrap without overfitting.
+- Why new: regime paths learned/selected regimes on same history; this uses fixed pre-registered thresholds (inferred).
+- Market/tf: BTCIRT + ETHIRT, 1h.
+- Data: same as R1.
+- Features: atr_14, med_30, z_dev_h.
+- Label: forward return over pre-registered h = 20 bars; long if z_dev_h > threshold (pre-registered, assumed 1.0).
+- Signal/position: enter on cross above threshold at close; exit at t+20; fixed sizing; max leverage 1.0.
+- Cost model: as R1.
+- Validation: 2 folds, purge 40, embargo 20; temporal block bootstrap (30-bar blocks); OOS final 20%; <=2 trials; MTC + deflated Sharpe; success: OOS net SR > 0, bootstrap 95% CI of mean net return > 0, adjusted DSR > 0.
+- Kill: bootstrap CI upper <= 0, OOS net <= 0 after cost, trades < 40.
+- Effort: 3 person-days.
+- Main risk: bootstrap block size too small for low-N IRT samples.
 
 ## 3. Ranking
 
-1. **M15-B — first to run.** Best expected value per unit effort: one cross-rate signal, one long/flat decision, a plausible mechanism (rial devaluation bidding hard assets), and < 4 person-days.
-2. **M15-C — second.** Economically distinct, but data scarcity and thin liquidity can invalidate the factor; run only if at least four IRT alts clear the 730-day gate.
-3. **M15-A — last.** Cheapest, but the prior for calendar alpha is weak and the multiple-testing burden is high. It is a diagnostic, not a likely edge.
+Ranked by expected value / effort: M15-R2 (2 person-days) > M15-R1 (3) > M15-R3 (3). First to run: M15-R2.
 
-If BTCIRT/USDTIRT history fails the data gate, and no IRT alt has sufficient history, **none of the three is worth running** under the zero-budget constraints; substituting USDT pairs or another exchange would violate the mandate.
+## 4. Assumptions and verdict
+
+Assumptions: fee tiers, slippage proxy, leverage, pair choice and thresholds are pre-registered before runs and flagged as such. Inferred (not documented): overlap of the new paths with prior branches.
+
+Under the zero-budget constraint, only M15-R2 is clearly worth running now; if it returns OOS net <= 0 after cost, stop the program rather than launching R1 or R3.
