@@ -14,7 +14,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "markets" / "nobitex_usdt_markets.json"
+CONFIG_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "config"
+    / "markets"
+    / "nobitex_usdt_markets.json"
+)
 SCHEMA_VERSION = "alix.nobitex.usdt-market-universe.v1"
 
 
@@ -80,7 +85,9 @@ def resolve_symbol(entry: dict[str, Any]) -> str:
 
 def get_market(entry: dict[str, Any], *, path: Path | None = None) -> dict[str, Any]:
     """Return a single market entry by symbol from the universe."""
-    markets: list[dict[str, Any]] = list(load_market_universe(path).get("markets") or [])
+    markets: list[dict[str, Any]] = list(
+        load_market_universe(path).get("markets") or []
+    )
     for candidate in markets:
         if str(candidate.get("symbol")) == str(entry.get("symbol")):
             return candidate

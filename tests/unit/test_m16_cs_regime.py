@@ -28,9 +28,7 @@ def _candles(
     ]
 
 
-def _fetch(
-    market_candles: dict[str, list[dict[str, Any]]]
-) -> Any:
+def _fetch(market_candles: dict[str, list[dict[str, Any]]]) -> Any:
     def fetch(symbol: str) -> list[dict[str, Any]]:
         if symbol not in market_candles:
             raise KeyError(symbol)
@@ -107,7 +105,9 @@ def test_cost_scenarios_compute_net_return_after_round_trip() -> None:
     }
     result = _evaluate(market_candles, symbols=["BTCUSDT", "ETHUSDT"])
 
-    scenarios = {item["fee_bps"]: item for item in result["portfolio"]["cost_scenarios"]}
+    scenarios = {
+        item["fee_bps"]: item for item in result["portfolio"]["cost_scenarios"]
+    }
     first_scenario = scenarios[50.0]
     assert first_scenario["slippage_bps"] == 10.0
     assert first_scenario["round_trip_cost"] == pytest.approx(0.012)

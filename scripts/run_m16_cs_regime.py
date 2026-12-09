@@ -115,9 +115,7 @@ def evaluate_universe(
     for symbol in symbols:
         candles = fetch_candles(symbol)
         log_return = momentum_log_return(candles, lookback_days=momentum_lookback_days)
-        simple_momentum = (
-            None if math.isnan(log_return) else math.exp(log_return) - 1.0
-        )
+        simple_momentum = None if math.isnan(log_return) else math.exp(log_return) - 1.0
         candidates.append(
             {
                 "symbol": symbol,
@@ -125,7 +123,9 @@ def evaluate_universe(
                 if symbol.endswith("USDT")
                 else symbol,
                 "close": float(candles[-1]["close"]) if candles else None,
-                "momentum_30d_log_return": None if math.isnan(log_return) else log_return,
+                "momentum_30d_log_return": None
+                if math.isnan(log_return)
+                else log_return,
                 "momentum_30d_simple_return": simple_momentum,
                 "eligible": simple_momentum is not None,
             }
@@ -230,7 +230,10 @@ def _fetch_candles(
     url = ENDPOINT + "?" + urlencode(params)
     request = Request(
         url,
-        headers={"Accept": "application/json", "User-Agent": "AliX-M16-Research-Runner"},
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "AliX-M16-Research-Runner",
+        },
     )
     with urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
@@ -261,7 +264,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--base-symbol", default="BTCUSDT")
-    parser.add_argument("--regime-lookback-days", type=int, default=REGIME_LOOKBACK_DAYS)
+    parser.add_argument(
+        "--regime-lookback-days", type=int, default=REGIME_LOOKBACK_DAYS
+    )
     parser.add_argument("--momentum-lookback-days", type=int, default=LOOKBACK_DAYS)
     parser.add_argument("--long-top-n", type=int, default=LONG_TOP_N)
     args = parser.parse_args()

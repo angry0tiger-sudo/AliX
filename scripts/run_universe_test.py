@@ -26,7 +26,9 @@ LOOKBACK_DAYS = 30
 GROSS_ROUND_TRIP_COST = 0.0050  # 50 bps base (fee 40 bps + slippage proxy 10 bps)
 
 
-def _fetch_candles(symbol: str, *, to_epoch: int, from_epoch: int, timeout: float = 15.0) -> list[dict[str, Any]]:
+def _fetch_candles(
+    symbol: str, *, to_epoch: int, from_epoch: int, timeout: float = 15.0
+) -> list[dict[str, Any]]:
     params = {
         "symbol": symbol,
         "resolution": "D",
@@ -34,7 +36,10 @@ def _fetch_candles(symbol: str, *, to_epoch: int, from_epoch: int, timeout: floa
         "to": str(to_epoch),
     }
     url = ENDPOINT + "?" + urlencode(params)
-    request = Request(url, headers={ "Accept": "application/json", "User-Agent": "AliX-Research-Runner" })
+    request = Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "AliX-Research-Runner"},
+    )
     with urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if payload.get("s") != "ok":
@@ -60,7 +65,9 @@ def _fetch_candles(symbol: str, *, to_epoch: int, from_epoch: int, timeout: floa
     return rows
 
 
-def _momentum_return(candles: list[dict[str, Any]], lookback: int = LOOKBACK_DAYS) -> float:
+def _momentum_return(
+    candles: list[dict[str, Any]], lookback: int = LOOKBACK_DAYS
+) -> float:
     if len(candles) < lookback + 1:
         return float("nan")
     current = candles[-1]["close"]
@@ -90,8 +97,11 @@ def run_universe_test(
                 "rows": len(candles),
                 "last_close": candles[-1]["close"] if candles else None,
                 "momentum_30d_log_return": momentum,
-                "momentum_30d_simple_return": None if math.isnan(momentum) else math.exp(momentum) - 1,
-                "eligible": len(candles) >= LOOKBACK_DAYS + 1 and not math.isnan(momentum),
+                "momentum_30d_simple_return": None
+                if math.isnan(momentum)
+                else math.exp(momentum) - 1,
+                "eligible": len(candles) >= LOOKBACK_DAYS + 1
+                and not math.isnan(momentum),
             }
         )
     payload = {
@@ -109,15 +119,23 @@ def run_universe_test(
         "markets": results,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
+    output_path.write_text(
+        json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
     return payload
 
 
 def main() -> int:
     now = datetime.now(UTC)
     from scripts.market_universe import load_usdt_symbols
+
     symbols = load_usdt_symbols()
-    payload = run_universe_test(symbols=symbols, now=now, output_path=Path("reports/universe_test_usdt_momentum.json"))
+    payload = run_universe_test(
+        symbols=symbols,
+        now=now,
+        output_path=Path("reports/universe_test_usdt_momentum.json"),
+    )
     print(json.dumps(payload, indent=2, sort_keys=True, allow_nan=False))
     return 0
 
