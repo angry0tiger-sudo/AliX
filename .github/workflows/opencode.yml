@@ -53,7 +53,7 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/flint-40b-free
           use_github_token: true
           mentions: /oc,/opencode
 
