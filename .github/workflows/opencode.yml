@@ -9,7 +9,7 @@ name: opencode
 #
 #   2. Research trigger: pushing a change to `TRIGGER_OPENCODE` runs the
 #      prompt in `OPENCODE_PROMPT.md` through `opencode run` and commits the
-#      answer to `reports/opencode-m15.md`. The path filter also stops the
+#      answer to `reports/opencode-m16.md`. The path filter also stops the
 #      report commit from re-triggering this workflow.
 
 on:
@@ -89,13 +89,13 @@ jobs:
         run: |
           mkdir -p reports
           # Drop ANSI escape sequences and the CLI banner line.
-          sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' raw.log | grep -v '^> build ·' > reports/opencode-m15.md
-          echo "::notice::report bytes=$(wc -c < reports/opencode-m15.md)"
+          sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' raw.log | grep -v '^> build ·' > reports/opencode-m16.md
+          echo "::notice::report bytes=$(wc -c < reports/opencode-m16.md)"
 
       - name: Verify report
         if: success()
         run: |
-          if ! grep -q '^# M15' reports/opencode-m15.md; then
+          if ! grep -q '^# M16' reports/opencode-m16.md; then
             echo "::error::OpenCode finished without a report. Last output: $(tail -n 3 raw.log | tr '\n' ' ' | cut -c1-600)"
             exit 1
           fi
@@ -105,11 +105,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add reports/opencode-m15.md
+          git add reports/opencode-m16.md
           if git diff --cached --quiet; then
             echo "::notice::report unchanged; nothing to commit"
           else
-            git commit -m "docs(research): record OpenCode M15 R&D output"
+            git commit -m "docs(research): record OpenCode M16 R&D output"
             git push origin HEAD:research/opencode-ci
           fi
 
@@ -118,7 +118,7 @@ jobs:
       - name: Report answer preview
         if: success()
         run: |
-          echo "::notice::$(head -c 600 reports/opencode-m15.md | tr '\n' ' ')"
+          echo "::notice::$(head -c 600 reports/opencode-m16.md | tr '\n' ' ')"
 
       - name: Report failure
         if: failure()

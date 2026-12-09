@@ -1,63 +1,39 @@
-# M15 research request
+# M16 research request
 
-Answer with a single Markdown report. **Use at most 8 tool calls**, then stop
+Answer with a single Markdown report. **Use at most 12 tool calls**, then stop
 exploring and write the report. Do not ask questions. Do not edit files.
 
-## Market mandate (binding)
+## Mission
 
-- The AliX research universe is **USDT-quoted Nobitex markets only** (for
-  example `BTCUSDT`, `ETHUSDT`, `XRPUSDT`, ...).
-- **Do not use IRT-quoted pairs (for example `BTCIRT`, `ETHIRT`) or any other
-  quote currency.** This is a direct owner directive and an architectural
-  requirement, not a strategic preference.
+- AliX owner directive (2026-12-09): the research architecture must support **ALL
+  USDT-quoted Nobitex markets**, not only BTCUSDT; IRT-quoted pairs are forbidden.
+- Phase M15 ran a preliminary cross-sectional momentum over the full USDT universe
+  and observed negative 30-day momentum for all eligible markets.
+- Phase M16 pre-registration (`config/m16/cs_momentum_regime_preregistration.json`,
+  ADR-101) adds a macro regime filter: long-only top-2 cross-sectional momentum,
+  gated by BTC above its own 200-day SMA.
 
-## Market list
+## Inputs
 
-- Load the authoritative list from `config/markets/nobitex_usdt_markets.json`
-  (scope `usdt_market_universe`, exchange `nobitex`).
-- Treat that file as the source of truth for which USDT markets are in scope.
-
-## Project
-
-- AliX is a research-only, Freqtrade-based crypto system for **Nobitex**
-  (Iranian exchange, USDT quotes for the in-scope universe).
-- The owner says 14 research paths, **M0 through M14**, have already failed.
-
-## Explore at most this
-
-- `docs/knowledge_base/OPEN_TASKS.md`
-- `docs/knowledge_base/PROJECT_RULES.md`
-- `git log --oneline -n 120`
-- `git branch -r`
-
-If something is not documented, say it is inferred. Do not crawl the tree.
+- Market universe: `config/markets/nobitex_usdt_markets.json`
+- Pre-registration: `config/m16/cs_momentum_regime_preregistration.json`
+- Strategy runner: `scripts/run_m16_cs_regime.py`
+- Evaluation artifact: `reports/m16_cs_regime_run.json`
+- Decisions: `docs/architecture/decisions/ADR-100-nobitex-usdt-market-universe.md`,
+  `ADR-101-cs-momentum-regime-preregistration.md`,
+  `ADR-102-m16-cs-momentum-regime-evaluation.md`
 
 ## Constraints (non-negotiable)
 
-1. Nobitex only, USDT pairs. No other quote currency, no other exchange.
-2. No arbitrage: no cross-exchange, triangular, funding carry, or latency.
-3. Zero budget: free data and free CPU-only compute. No paid APIs/datasets.
-4. No live trading, no keys, no order placement.
-5. Offline/historical validation only.
+1. Nobitex only, USDT pairs. No other quote currency, no other exchange. No IRT.
+2. No arbitrage. Zero budget. No paid APIs/datasets. No live trading, no keys, no orders.
 
 ## Deliverable
 
-### 1. Failure taxonomy
-At most 14 bullets, one per prior path. Each: core idea -> why it failed ->
-reusable lesson.
+### 1. M16 hypothesis and pre-registration summary
+### 2. Regime filter logic
+### 3. Run results (summarize `reports/m16_cs_regime_run.json`)
+### 4. Economic gate assessment (NetPF >= 1.10, Trades >= 50, MaxDD <= 20%; cost scenarios 50 bps and 90 bps)
+### 5. Final verdict
 
-### 2. Exactly three new paths
-Each must be genuinely new versus prior paths and each other.
-
-For each path include: ID/title, one-sentence falsifiable hypothesis, why new,
-market and timeframe (USDT pairs), data, features, label, signal and position
-rule, cost model, validation protocol, pre-registered success thresholds, kill
-criteria, effort, main risk.
-
-### 3. Ranking
-Rank the three by expected value / effort; name the first to run; or state
-clearly that none is worth running under zero budget.
-
-## Style
-
-Concrete, numeric, 900-1500 words. Your reply must start with the heading `# M15`.
+Your reply must start with the heading `# M16`.

@@ -26,7 +26,7 @@ def load_market_universe(path: Path | None = None) -> dict[str, Any]:
     """Return the raw market-universe document."""
     resolved = path or CONFIG_PATH
     with resolved.open("r", encoding="utf-8") as stream:
-        doc = json.load(stream)
+        doc: dict[str, Any] = json.load(stream)
     if doc.get("exchange") != "nobitex":
         raise ValueError("market_universe_exchange_mismatch")
     if doc.get("scope") != "usdt_market_universe":
@@ -80,7 +80,8 @@ def resolve_symbol(entry: dict[str, Any]) -> str:
 
 def get_market(entry: dict[str, Any], *, path: Path | None = None) -> dict[str, Any]:
     """Return a single market entry by symbol from the universe."""
-    for candidate in load_market_universe(path).get("markets") or []:
+    markets: list[dict[str, Any]] = list(load_market_universe(path).get("markets") or [])
+    for candidate in markets:
         if str(candidate.get("symbol")) == str(entry.get("symbol")):
             return candidate
     raise MarketNotFoundError(f"market_not_found:{entry.get('symbol')}")
