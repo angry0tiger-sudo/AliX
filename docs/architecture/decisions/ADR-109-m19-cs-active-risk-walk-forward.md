@@ -124,11 +124,12 @@ points respectively.
 
 ### Equity path
 
-- The all-time net equity peak was 2021-01-07 (3.0263 at 50 bps; 2.7325 at 90 bps), and
-  the max-drawdown trough was 2023-03-09 (1.0296 / 0.8406), i.e. -65.98% / -69.24%.
-- At 50 bps the strategy later exceeded the 2021 peak on 2024-11-30 (3.0750), then gave
-  back 20.91% to the end of the window (final equity 2.4320). At 90 bps the 2021 peak was
-  never recovered; final equity 1.6852 is 38.33% below it.
+- The peak preceding the max drawdown was 2021-01-07 (3.0263 at 50 bps; 2.7325 at
+  90 bps), and the max-drawdown trough was 2023-03-09 (1.0296 / 0.8406), i.e. -65.98% /
+  -69.24%.
+- At 50 bps the strategy later made a new all-time peak on 2024-11-30 (3.0750), then
+  gave back 20.91% to the end of the window (final equity 2.4320). At 90 bps the 2021
+  peak was never recovered; final equity 1.6852 is 38.33% below it.
 - Maximum **campaign-scoped** drawdown was 26.4% at 50 bps and 26.96% at 90 bps (both in
   the 2020-06-05 -> 2020-10-28 campaign). The 2020-11-16 -> 2021-05-17 campaign reached
   25.93% / 26.23%. Even the campaign-scoped measure exceeded the 25% gate because a
