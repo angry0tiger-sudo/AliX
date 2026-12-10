@@ -82,7 +82,16 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -o pipefail
-          opencode run "$(cat OPENCODE_PROMPT.md)" 2>&1 | tee raw.log
+          # Free-model providers occasionally return transient server errors;
+          # retry a bounded number of times before failing the job.
+          for attempt in 1 2 3; do
+            echo "::notice::OpenCode attempt ${attempt}"
+            if opencode run "$(cat OPENCODE_PROMPT.md)" 2>&1 | tee raw.log; then
+              exit 0
+            fi
+            sleep 30
+          done
+          exit 1
 
       - name: Save report
         if: success()
