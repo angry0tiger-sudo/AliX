@@ -71,3 +71,9 @@ Both net returns are zero because the regime filter produced no trade (flat port
   `tests/unit/test_m16_cs_regime.py`.
 - Public data source: Nobitex public OHLCV history API, daily resolution, no credentials.
 - Pending: multi-window regime evaluation; owner authorization; economic acceptance.
+
+## Follow-up
+
+- ADR-103 records the owner-directed multi-year walk-forward evaluation of the same
+  pre-registered strategy. Its verdict is also NO-GO (Net Profit Factor and Max Drawdown
+  gates fail at both 50 bps and 90 bps).
