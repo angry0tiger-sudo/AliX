@@ -1,6 +1,6 @@
 # ADR-106: M18 pre-registration — Dual Regime Filter (BTC SMA200 + Market Breadth)
 
-- Status: PRE-REGISTERED (evaluation pending)
+- Status: PRE-REGISTERED (evaluated in ADR-107; verdict NO-GO)
 - Date: 2026-12-10
 - Scope: research pre-registration only; no live trading, no order placement, no economic acceptance
 - Parent decision: ADR-104 (M17 pre-registration), ADR-105 (M17 walk-forward), ADR-103 (M16 walk-forward), ADR-100 (USDT market universe)
@@ -59,3 +59,11 @@
 - Runner (to be created): `scripts/run_m18_cs_dual_regime.py` with a `--walk-forward`
   mode; mock-only unit tests, no real data in CI.
 - Data source for evaluation: Nobitex public OHLCV history API, daily resolution.
+
+## Follow-up
+
+- Evaluated in ADR-107: **NO-GO**. The dual filter lifted NetPF above 1.10 at both cost
+  scenarios (1.1569 / 1.1333) and cut MaxDD versus M17, but MaxDD remained 76.91% / 83.00%
+  against the 25% cap. The locked parameters and gates in this ADR are unchanged; ADR-107
+  only records the evaluation.
+
