@@ -95,6 +95,60 @@ def _candidate_sort_key(candidate: dict[str, Any]) -> float:
     return float(momentum) if momentum is not None else float("-inf")
 
 
+def _candidate_from_candles(
+    symbol: str,
+    candles: Sequence[dict[str, Any]],
+    *,
+    lookback_days: int,
+) -> dict[str, Any]:
+    """Build one candidate record from a market's daily candles."""
+    log_return = momentum_log_return(candles, lookback_days=lookback_days)
+    simple_momentum = None if math.isnan(log_return) else math.exp(log_return) - 1.0
+    return {
+        "symbol": symbol,
+        "pair": symbol[:-4] + "/" + symbol[-4:] if symbol.endswith("USDT") else symbol,
+        "close": float(candles[-1]["close"]) if candles else None,
+        "momentum_30d_log_return": None if math.isnan(log_return) else log_return,
+        "momentum_30d_simple_return": simple_momentum,
+        "eligible": simple_momentum is not None,
+    }
+
+
+def _portfolio_cost_scenarios(
+    *, gross_return: float, has_positions: bool
+) -> list[dict[str, Any]]:
+    """Round-trip cost scenarios for the (possibly flat) portfolio."""
+    scenarios: list[dict[str, Any]] = []
+    for fee_bps, slippage_bps in COST_SCENARIOS_BPS:
+        round_trip = round_trip_cost(fee_bps, slippage_bps)
+        scenarios.append(
+            {
+                "fee_bps": fee_bps,
+                "slippage_bps": slippage_bps,
+                "round_trip_cost": round_trip,
+                "net_return": gross_return - round_trip if has_positions else 0.0,
+            }
+        )
+    return scenarios
+
+
+def _selected_asset_rows(
+    selected: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Sanitised selected-asset rows for the run artifact."""
+    return [
+        {
+            "symbol": item["symbol"],
+            "pair": item["pair"],
+            "rank": item["rank"],
+            "momentum_30d_log_return": item["momentum_30d_log_return"],
+            "momentum_30d_simple_return": item["momentum_30d_simple_return"],
+            "close": item["close"],
+        }
+        for item in selected
+    ]
+
+
 def evaluate_universe(
     *,
     symbols: Sequence[str],
@@ -112,25 +166,12 @@ def evaluate_universe(
         base_symbol=base_symbol,
         lookback_days=regime_lookback_days,
     )
-    candidates: list[dict[str, Any]] = []
-    for symbol in symbols:
-        candles = fetch_candles(symbol)
-        log_return = momentum_log_return(candles, lookback_days=momentum_lookback_days)
-        simple_momentum = None if math.isnan(log_return) else math.exp(log_return) - 1.0
-        candidates.append(
-            {
-                "symbol": symbol,
-                "pair": symbol[:-4] + "/" + symbol[-4:]
-                if symbol.endswith("USDT")
-                else symbol,
-                "close": float(candles[-1]["close"]) if candles else None,
-                "momentum_30d_log_return": None
-                if math.isnan(log_return)
-                else log_return,
-                "momentum_30d_simple_return": simple_momentum,
-                "eligible": simple_momentum is not None,
-            }
+    candidates = [
+        _candidate_from_candles(
+            symbol, fetch_candles(symbol), lookback_days=momentum_lookback_days
         )
+        for symbol in symbols
+    ]
     eligible = [item for item in candidates if item["eligible"]]
     ranked = sorted(eligible, key=_candidate_sort_key, reverse=True)
     for rank, item in enumerate(ranked, start=1):
@@ -141,17 +182,9 @@ def evaluate_universe(
     if selected:
         simples = [float(item["momentum_30d_simple_return"]) for item in selected]
         gross_return = sum(simples) / len(simples)
-    cost_scenarios = [
-        {
-            "fee_bps": fee_bps,
-            "slippage_bps": slippage_bps,
-            "round_trip_cost": round_trip_cost(fee_bps, slippage_bps),
-            "net_return": gross_return - round_trip_cost(fee_bps, slippage_bps)
-            if selected
-            else 0.0,
-        }
-        for fee_bps, slippage_bps in COST_SCENARIOS_BPS
-    ]
+    cost_scenarios = _portfolio_cost_scenarios(
+        gross_return=gross_return, has_positions=bool(selected)
+    )
     return {
         "status": "NO-GO",
         "scope": "cs_momentum_regime",
@@ -182,17 +215,7 @@ def evaluate_universe(
         },
         "regime": regime,
         "candidates": candidates,
-        "selected_assets": [
-            {
-                "symbol": item["symbol"],
-                "pair": item["pair"],
-                "rank": item["rank"],
-                "momentum_30d_log_return": item["momentum_30d_log_return"],
-                "momentum_30d_simple_return": item["momentum_30d_simple_return"],
-                "close": item["close"],
-            }
-            for item in selected
-        ],
+        "selected_assets": _selected_asset_rows(selected),
         "portfolio": {
             "long_only": True,
             "top_n": long_top_n,
@@ -217,6 +240,29 @@ def evaluate_universe(
         "trading_authorization": "NO-GO",
         "economic_acceptance": "NO-GO",
     }
+
+
+def _parse_udf_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Convert a Nobitex UDF history payload into candle rows."""
+    timestamps = payload.get("t") or []
+    opens = payload.get("o") or []
+    highs = payload.get("h") or []
+    lows = payload.get("l") or []
+    closes = payload.get("c") or []
+    volumes = payload.get("v") or []
+    rows: list[dict[str, Any]] = []
+    for index, stamp in enumerate(timestamps):
+        rows.append(
+            {
+                "timestamp": int(stamp),
+                "open": float(opens[index]),
+                "high": float(highs[index]),
+                "low": float(lows[index]),
+                "close": float(closes[index]),
+                "volume": float(volumes[index]),
+            }
+        )
+    return rows
 
 
 def _fetch_candles(
@@ -251,25 +297,7 @@ def _fetch_candles(
         connection.close()
     if not isinstance(payload, dict) or payload.get("s") != "ok":
         return []
-    timestamps = payload.get("t") or []
-    opens = payload.get("o") or []
-    highs = payload.get("h") or []
-    lows = payload.get("l") or []
-    closes = payload.get("c") or []
-    volumes = payload.get("v") or []
-    rows: list[dict[str, Any]] = []
-    for index, stamp in enumerate(timestamps):
-        rows.append(
-            {
-                "timestamp": int(stamp),
-                "open": float(opens[index]),
-                "high": float(highs[index]),
-                "low": float(lows[index]),
-                "close": float(closes[index]),
-                "volume": float(volumes[index]),
-            }
-        )
-    return rows
+    return _parse_udf_payload(payload)
 
 
 def main() -> int:
