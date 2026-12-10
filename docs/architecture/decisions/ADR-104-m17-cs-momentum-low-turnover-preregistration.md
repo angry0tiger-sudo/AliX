@@ -1,6 +1,6 @@
 # ADR-104: M17 pre-registration — Low-Turnover Cross-Sectional Momentum with BTC Regime Filter
 
-- Status: PRE-REGISTERED (evaluation pending)
+- Status: PRE-REGISTERED (evaluated in ADR-105; verdict NO-GO)
 - Date: 2026-12-10
 - Scope: research pre-registration only; no live trading, no order placement, no economic acceptance
 - Parent decision: ADR-101 (M16 pre-registration), ADR-103 (M16 walk-forward), ADR-100 (USDT market universe)
@@ -51,3 +51,11 @@
 - Runner (to be created): `scripts/run_m17_cs_low_turnover.py` with a `--walk-forward`
   mode; mock-only unit tests, no real data in CI.
 - Data source for evaluation: Nobitex public OHLCV history API, daily resolution.
+
+## Follow-up
+
+- Evaluated in ADR-105: **NO-GO**. Lower turnover made the net path positive (+83.12% at
+  50 bps, +14.52% at 90 bps) but NetPF (1.0959 / 1.0761) missed the 1.10 gate and MaxDD
+  (90.71% / 93.53%) was far above the 25% gate. The locked parameters and gates in this
+  ADR are unchanged; ADR-105 only records the evaluation.
+
