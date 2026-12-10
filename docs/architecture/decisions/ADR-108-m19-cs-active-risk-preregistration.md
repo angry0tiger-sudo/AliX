@@ -1,6 +1,6 @@
 # ADR-108: M19 pre-registration — Active Risk Overlay on the Dual-Regime Momentum Strategy
 
-- Status: PRE-REGISTERED (evaluation pending)
+- Status: PRE-REGISTERED (evaluated in ADR-109; verdict NO-GO)
 - Date: 2026-12-10
 - Scope: research pre-registration only; no live trading, no order placement, no economic acceptance
 - Parent decision: ADR-106 (M18 pre-registration), ADR-107 (M18 walk-forward), ADR-105 (M17 walk-forward)
@@ -93,3 +93,10 @@
 - Runner (to be created): `scripts/run_m19_cs_active_risk.py` with a `--walk-forward`
   mode; mock-only unit tests, no real data in CI.
 - Data source for evaluation: Nobitex public OHLCV history API, daily resolution.
+
+## Follow-up
+
+- Evaluated in ADR-109: **NO-GO**. The overlay cut MaxDD from 76.91% / 83.00% to
+  65.98% / 69.24% and kept NetPF above 1.10 (1.1489 / 1.1106), but the drawdown gate
+  fails by a wide margin. Close-based triggers, the campaign-scoped peak reset and the
+  pause-then-cash path are the recorded causes. Parameters and gates are unchanged.
