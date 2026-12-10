@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import json
 import math
+import ssl
 from datetime import UTC, datetime
+from http.client import HTTPSConnection
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 ENDPOINT = "https://apiv2.nobitex.ir/market/udf/history"
 LOOKBACK_DAYS = 30
@@ -35,13 +36,27 @@ def _fetch_candles(
         "from": str(from_epoch),
         "to": str(to_epoch),
     }
-    url = ENDPOINT + "?" + urlencode(params)
-    request = Request(
-        url,
-        headers={"Accept": "application/json", "User-Agent": "AliX-Research-Runner"},
+    path = "/market/udf/history?" + urlencode(params)
+    connection = HTTPSConnection(
+        "apiv2.nobitex.ir",
+        timeout=timeout,
+        context=ssl.create_default_context(),
     )
-    with urlopen(request, timeout=timeout) as response:
+    try:
+        connection.request(
+            "GET",
+            path,
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "AliX-Research-Runner",
+            },
+        )
+        response = connection.getresponse()
+        if response.status != 200:
+            return []
         payload = json.loads(response.read().decode("utf-8"))
+    finally:
+        connection.close()
     if payload.get("s") != "ok":
         return []
     timestamps = payload.get("t") or []

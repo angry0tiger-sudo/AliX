@@ -24,12 +24,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import ssl
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from http.client import HTTPSConnection
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 ENDPOINT = "https://apiv2.nobitex.ir/market/udf/history"
 SCHEMA_VERSION = "alix.m16.cs-momentum-regime-run.v1"
@@ -227,16 +228,27 @@ def _fetch_candles(
         "from": str(from_epoch),
         "to": str(to_epoch),
     }
-    url = ENDPOINT + "?" + urlencode(params)
-    request = Request(
-        url,
-        headers={
-            "Accept": "application/json",
-            "User-Agent": "AliX-M16-Research-Runner",
-        },
+    path = "/market/udf/history?" + urlencode(params)
+    connection = HTTPSConnection(
+        "apiv2.nobitex.ir",
+        timeout=timeout,
+        context=ssl.create_default_context(),
     )
-    with urlopen(request, timeout=timeout) as response:
+    try:
+        connection.request(
+            "GET",
+            path,
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "AliX-M16-Research-Runner",
+            },
+        )
+        response = connection.getresponse()
+        if response.status != 200:
+            return []
         payload = json.loads(response.read().decode("utf-8"))
+    finally:
+        connection.close()
     if not isinstance(payload, dict) or payload.get("s") != "ok":
         return []
     timestamps = payload.get("t") or []
