@@ -1,0 +1,108 @@
+{
+  "status": "NEEDS_LOCAL_REVIEW",
+  "scope": "cs_momentum_active_risk",
+  "schema_version": "alix.cs-momentum-active-risk-preregistration.v1",
+  "date_utc": "2026-12-10T10:30:00Z",
+  "pre_registration": {
+    "strategy_id": "M19-CS-AR",
+    "family": "cross_sectional_momentum_dual_regime_active_risk",
+    "market_universe_source": "config/markets/nobitex_usdt_markets.json",
+    "asset_universe": "the 31 USDT-quoted Nobitex markets in the universe file (BTCUSDT included), each with >= 300 daily public candles",
+    "regime_filters": {
+      "btc": {
+        "base_symbol": "BTCUSDT",
+        "indicator": "SMA200",
+        "lookback_days": 200,
+        "condition": "close > SMA200"
+      },
+      "breadth": {
+        "type": "mean_90d_log_momentum",
+        "lookback_days": 90,
+        "universe": "all_31_usdt_markets",
+        "eligibility": "symbols_with_at_least_90_prior_daily_closes_at_the_signal_timestamp",
+        "condition": "mean_log_momentum > 0",
+        "no_eligible_symbols": "filter_false"
+      },
+      "combination": "logical_and",
+      "action_when_false": "flat_all"
+    },
+    "entry_condition": "btc_filter_up_and_breadth_filter_up",
+    "signal": {
+      "type": "cross_sectional_momentum_rank",
+      "lookback_days": 90,
+      "ranking_metric": "90d_log_momentum",
+      "selection": "top_3"
+    },
+    "position_rule": {
+      "long_only": true,
+      "max_gross_leverage": 1.0,
+      "sizing": "inverse_volatility_normalized_over_held_positions",
+      "min_holding_days": 30,
+      "min_holding_exception": "dual_regime_false_liquidates_all",
+      "stop_loss_overrides_min_holding": true,
+      "volatility": {
+        "lookback_days": 30,
+        "measure": "population_standard_deviation_of_daily_log_returns",
+        "weight_formula": "weight_i = (1 / vol_i) / sum_j(1 / vol_j)",
+        "weight_update": "on_holding_set_change_then_drift_with_returns",
+        "vol_floor_daily": 0.000001,
+        "fallback_if_vol_unavailable": "equal_weights"
+      }
+    },
+    "risk_management": {
+      "trailing_stop_loss": {
+        "drawdown_from_peak_pct": 20.0,
+        "peak_definition": "highest_daily_close_since_entry_including_entry_day",
+        "trigger": "close < peak * (1 - 0.20)",
+        "execution": "close_of_trigger_day",
+        "exit_cost_charged": true,
+        "same_day_reentry": false,
+        "reentry": "allowed_from_next_day_at_regular_rebalance",
+        "peak_reset_on_reentry": true
+      },
+      "drawdown_control": {
+        "trigger_drawdown_pct": 15.0,
+        "resume_drawdown_pct": 10.0,
+        "measure": "current_drawdown_of_net_portfolio_equity_from_campaign_peak",
+        "action_when_paused": "freeze_book_no_new_entries_no_rotation_sells_no_rebalancing",
+        "stops_remain_active_while_paused": true,
+        "resume_condition": "drawdown < 10%",
+        "campaign_definition": "starts_at_window_start_or_when_dual_regime_turns_up; ends_when_dual_regime_turns_down",
+        "campaign_reset_on_dual_regime_down": "liquidate_all_then_reset_peak_to_post_liquidation_equity_and_clear_pause",
+        "if_all_positions_stopped_during_pause": "remain_paused_in_cash_until_campaign_reset",
+        "rationale": "a full cash pause would make the resume condition mathematically unreachable, so the pause freezes trading activity while existing positions remain exposed"
+      }
+    },
+    "turnover_cost_model": {
+      "one_way_cost_fraction": "(fee_bps + slippage_bps) / 10000",
+      "cost_fraction_formula": "one_way_cost_fraction * sum_i(abs(w_new_i - w_old_i))",
+      "old_weights": "drifted to the decision close",
+      "new_weights": "inverse-volatility targets over the new holding set",
+      "full_entry_cost_in_one_way_fractions": 1.0,
+      "full_liquidation_cost_in_one_way_fractions": 1.0,
+      "one_for_one_equal_weight_replacement_cost_in_one_way_fractions": 0.666666666667,
+      "cost_for_weight_drift_between_set_changes": 0.0
+    },
+    "trades_definition": "new_position_entries",
+    "economic_gates": {
+      "net_profit_factor": 1.10,
+      "min_trades": 50,
+      "max_drawdown_pct": 25.0
+    },
+    "cost_scenarios": {
+      "fee_bps": [50, 90],
+      "slippage_bps": [10, 10]
+    },
+    "constraints": {
+      "exchange": "nobitex",
+      "quote_currency": "USDT",
+      "arbitrage": false,
+      "budget": "zero",
+      "live_trading": false,
+      "order_placement": false
+    }
+  },
+  "trading_authorization": "NO-GO",
+  "economic_acceptance": "NO-GO",
+  "promotion_status": "BLOCKED_NO_ECONOMIC_GATE"
+}

@@ -1,0 +1,388 @@
+{
+  "candidates": [
+    {
+      "close": 47750.0,
+      "eligible": true,
+      "momentum_30d_log_return": -0.44642950086627253,
+      "momentum_30d_simple_return": -0.3600911283838113,
+      "pair": "BTC/USDT",
+      "rank": 21,
+      "symbol": "BTCUSDT"
+    },
+    {
+      "close": 1436.71,
+      "eligible": true,
+      "momentum_30d_log_return": -0.3937615074689687,
+      "momentum_30d_simple_return": -0.3254850961741603,
+      "pair": "ETH/USDT",
+      "rank": 14,
+      "symbol": "ETHUSDT"
+    },
+    {
+      "close": 0.79317,
+      "eligible": true,
+      "momentum_30d_log_return": -0.33002339331847175,
+      "momentum_30d_simple_return": -0.2810930843832139,
+      "pair": "XRP/USDT",
+      "rank": 9,
+      "symbol": "XRPUSDT"
+    },
+    {
+      "close": 447.9889,
+      "eligible": true,
+      "momentum_30d_log_return": -0.43045975319673446,
+      "momentum_30d_simple_return": -0.3497899101729921,
+      "pair": "BNB/USDT",
+      "rank": 19,
+      "symbol": "BNBUSDT"
+    },
+    {
+      "close": 59.978,
+      "eligible": true,
+      "momentum_30d_log_return": -0.3707571887299991,
+      "momentum_30d_simple_return": -0.3097884876521899,
+      "pair": "SOL/USDT",
+      "rank": 12,
+      "symbol": "SOLUSDT"
+    },
+    {
+      "close": 34.62,
+      "eligible": true,
+      "momentum_30d_log_return": -0.4016063342673605,
+      "momentum_30d_simple_return": -0.3307558476705973,
+      "pair": "LTC/USDT",
+      "rank": 15,
+      "symbol": "LTCUSDT"
+    },
+    {
+      "close": 0.0487927,
+      "eligible": true,
+      "momentum_30d_log_return": -0.36099167042570196,
+      "momentum_30d_simple_return": -0.30301519597059645,
+      "pair": "DOGE/USDT",
+      "rank": 11,
+      "symbol": "DOGEUSDT"
+    },
+    {
+      "close": 0.52,
+      "eligible": true,
+      "momentum_30d_log_return": -0.513514313689919,
+      "momentum_30d_simple_return": -0.4016110471806674,
+      "pair": "DOT/USDT",
+      "rank": 24,
+      "symbol": "DOTUSDT"
+    },
+    {
+      "close": 0.26887,
+      "eligible": true,
+      "momentum_30d_log_return": -0.1719031083076095,
+      "momentum_30d_simple_return": -0.15793924209207633,
+      "pair": "TRX/USDT",
+      "rank": 2,
+      "symbol": "TRXUSDT"
+    },
+    {
+      "close": 0.1281,
+      "eligible": true,
+      "momentum_30d_log_return": -0.33233745953971017,
+      "momentum_30d_simple_return": -0.2827547592385219,
+      "pair": "ADA/USDT",
+      "rank": 10,
+      "symbol": "ADAUSDT"
+    },
+    {
+      "close": 7.276,
+      "eligible": true,
+      "momentum_30d_log_return": -0.38650324876286213,
+      "momentum_30d_simple_return": -0.320571481931086,
+      "pair": "LINK/USDT",
+      "rank": 13,
+      "symbol": "LINKUSDT"
+    },
+    {
+      "close": 5.733,
+      "eligible": true,
+      "momentum_30d_log_return": -0.4221287969479919,
+      "momentum_30d_simple_return": -0.34435041171088754,
+      "pair": "AVAX/USDT",
+      "rank": 18,
+      "symbol": "AVAXUSDT"
+    },
+    {
+      "close": 3.842,
+      "eligible": true,
+      "momentum_30d_log_return": -0.6073182001892589,
+      "momentum_30d_simple_return": -0.45519001701644923,
+      "pair": "UNI/USDT",
+      "rank": 27,
+      "symbol": "UNIUSDT"
+    },
+    {
+      "close": 1.021,
+      "eligible": true,
+      "momentum_30d_log_return": -0.29912468056398933,
+      "momentum_30d_simple_return": -0.25853304284676837,
+      "pair": "ATOM/USDT",
+      "rank": 6,
+      "symbol": "ATOMUSDT"
+    },
+    {
+      "close": 2.92,
+      "eligible": true,
+      "momentum_30d_log_return": -0.21819984445885657,
+      "momentum_30d_simple_return": -0.19603524229074898,
+      "pair": "NEAR/USDT",
+      "rank": 4,
+      "symbol": "NEARUSDT"
+    },
+    {
+      "close": 88.52,
+      "eligible": true,
+      "momentum_30d_log_return": -0.40433478132341266,
+      "momentum_30d_simple_return": -0.3325793561034457,
+      "pair": "AAVE/USDT",
+      "rank": 16,
+      "symbol": "AAVEUSDT"
+    },
+    {
+      "close": 0.395,
+      "eligible": true,
+      "momentum_30d_log_return": -0.6791252809696263,
+      "momentum_30d_simple_return": -0.4929396662387676,
+      "pair": "FIL/USDT",
+      "rank": 28,
+      "symbol": "FILUSDT"
+    },
+    {
+      "close": 0.089,
+      "eligible": true,
+      "momentum_30d_log_return": -0.49085219536727925,
+      "momentum_30d_simple_return": -0.38789546079779924,
+      "pair": "FET/USDT",
+      "rank": 23,
+      "symbol": "FETUSDT"
+    },
+    {
+      "close": 0.1038,
+      "eligible": true,
+      "momentum_30d_log_return": -0.5314213174380714,
+      "momentum_30d_simple_return": -0.4122310305775765,
+      "pair": "ARB/USDT",
+      "rank": 25,
+      "symbol": "ARBUSDT"
+    },
+    {
+      "close": 0.525,
+      "eligible": true,
+      "momentum_30d_log_return": -0.44712484686080445,
+      "momentum_30d_simple_return": -0.36053593179049936,
+      "pair": "AXS/USDT",
+      "rank": 22,
+      "symbol": "AXSUSDT"
+    },
+    {
+      "close": 0.12162,
+      "eligible": true,
+      "momentum_30d_log_return": -0.19184141156270373,
+      "momentum_30d_simple_return": -0.17456223700285045,
+      "pair": "XLM/USDT",
+      "rank": 3,
+      "symbol": "XLMUSDT"
+    },
+    {
+      "close": 0.00718,
+      "eligible": true,
+      "momentum_30d_log_return": -0.4347444183021429,
+      "momentum_30d_simple_return": -0.35256988277727686,
+      "pair": "CHZ/USDT",
+      "rank": 20,
+      "symbol": "CHZUSDT"
+    },
+    {
+      "close": 0.066,
+      "eligible": true,
+      "momentum_30d_log_return": -0.31126542258786666,
+      "momentum_30d_simple_return": -0.26748057713651496,
+      "pair": "ZRX/USDT",
+      "rank": 7,
+      "symbol": "ZRXUSDT"
+    },
+    {
+      "close": 0.01527,
+      "eligible": true,
+      "momentum_30d_log_return": -0.42127485808365916,
+      "momentum_30d_simple_return": -0.34379028792436606,
+      "pair": "ENJ/USDT",
+      "rank": 17,
+      "symbol": "ENJUSDT"
+    },
+    {
+      "close": 1440.0,
+      "eligible": true,
+      "momentum_30d_log_return": -0.314912113452569,
+      "momentum_30d_simple_return": -0.2701469842878864,
+      "pair": "YFI/USDT",
+      "rank": 8,
+      "symbol": "YFIUSDT"
+    },
+    {
+      "close": 0.0575,
+      "eligible": true,
+      "momentum_30d_log_return": -0.8126678361148695,
+      "momentum_30d_simple_return": -0.5563271604938271,
+      "pair": "BAT/USDT",
+      "rank": 31,
+      "symbol": "BATUSDT"
+    },
+    {
+      "close": 0.012,
+      "eligible": true,
+      "momentum_30d_log_return": -0.5355182363563622,
+      "momentum_30d_simple_return": -0.41463414634146345,
+      "pair": "FLOW/USDT",
+      "rank": 26,
+      "symbol": "FLOWUSDT"
+    },
+    {
+      "close": 0.1285,
+      "eligible": true,
+      "momentum_30d_log_return": -0.7245553539764329,
+      "momentum_30d_simple_return": -0.5154600301659125,
+      "pair": "CRV/USDT",
+      "rank": 30,
+      "symbol": "CRVUSDT"
+    },
+    {
+      "close": 187.84,
+      "eligible": true,
+      "momentum_30d_log_return": -0.2455066150329537,
+      "momentum_30d_simple_return": -0.21769189121652577,
+      "pair": "BCH/USDT",
+      "rank": 5,
+      "symbol": "BCHUSDT"
+    },
+    {
+      "close": 0.00336,
+      "eligible": true,
+      "momentum_30d_log_return": -0.6856788859524193,
+      "momentum_30d_simple_return": -0.49625187406296845,
+      "pair": "BLUR/USDT",
+      "rank": 29,
+      "symbol": "BLURUSDT"
+    },
+    {
+      "close": 0.0732,
+      "eligible": true,
+      "momentum_30d_log_return": -0.13999950028101515,
+      "momentum_30d_simple_return": -0.13064133016627077,
+      "pair": "MAGIC/USDT",
+      "rank": 1,
+      "symbol": "MAGICUSDT"
+    }
+  ],
+  "economic_acceptance": "NO-GO",
+  "economic_gates": {
+    "all_gates_met": false,
+    "gate_status": "NOT_EVALUABLE_SINGLE_SNAPSHOT",
+    "max_drawdown_evaluable": false,
+    "max_drawdown_pct": 20.0,
+    "max_drawdown_value": null,
+    "min_trades": 50,
+    "net_profit_factor_evaluable": false,
+    "net_profit_factor_min": 1.1,
+    "net_profit_factor_value": null,
+    "trades_executed": 0
+  },
+  "inputs": {
+    "market_universe_source": "config/markets/nobitex_usdt_markets.json",
+    "position_rule": {
+      "long_only": true,
+      "max_gross_leverage": 1.0,
+      "sizing": "equal_weight_top2"
+    },
+    "regime_filter": {
+      "base_symbol": "BTCUSDT",
+      "condition": "close_gt_sma",
+      "indicator": "SMA200",
+      "lookback_days": 200
+    },
+    "signal": {
+      "lookback_days": 30,
+      "ranking_metric": "30d_log_momentum",
+      "selection": "top_2",
+      "type": "cross_sectional_momentum_rank"
+    },
+    "universe_symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "XRPUSDT",
+      "BNBUSDT",
+      "SOLUSDT",
+      "LTCUSDT",
+      "DOGEUSDT",
+      "DOTUSDT",
+      "TRXUSDT",
+      "ADAUSDT",
+      "LINKUSDT",
+      "AVAXUSDT",
+      "UNIUSDT",
+      "ATOMUSDT",
+      "NEARUSDT",
+      "AAVEUSDT",
+      "FILUSDT",
+      "FETUSDT",
+      "ARBUSDT",
+      "AXSUSDT",
+      "XLMUSDT",
+      "CHZUSDT",
+      "ZRXUSDT",
+      "ENJUSDT",
+      "YFIUSDT",
+      "BATUSDT",
+      "FLOWUSDT",
+      "CRVUSDT",
+      "BCHUSDT",
+      "BLURUSDT",
+      "MAGICUSDT"
+    ]
+  },
+  "portfolio": {
+    "cost_scenarios": [
+      {
+        "fee_bps": 50.0,
+        "net_return": 0.0,
+        "round_trip_cost": 0.012,
+        "slippage_bps": 10.0
+      },
+      {
+        "fee_bps": 90.0,
+        "net_return": 0.0,
+        "round_trip_cost": 0.02,
+        "slippage_bps": 10.0
+      }
+    ],
+    "gross_return": 0.0,
+    "long_only": true,
+    "notional_model": "equal_weight",
+    "position_count": 0,
+    "regime_allows_long": false,
+    "top_n": 2
+  },
+  "regime": {
+    "allows_long": false,
+    "base_symbol": "BTCUSDT",
+    "close": 47750.0,
+    "indicator": "SMA200",
+    "lookback_days": 200,
+    "regime": "DOWN",
+    "sma_200": 70298.48520000001
+  },
+  "retrieved_at_utc": "2026-12-09T02:03:58.744916+00:00",
+  "schema_version": "alix.m16.cs-momentum-regime-run.v1",
+  "scope": "cs_momentum_regime",
+  "selected_assets": [],
+  "source": "public_nobitex_ohlcv_history",
+  "source_endpoint": "https://apiv2.nobitex.ir/market/udf/history",
+  "status": "NO-GO",
+  "trading_authorization": "NO-GO"
+}

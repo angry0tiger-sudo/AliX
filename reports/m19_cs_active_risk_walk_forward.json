@@ -1,0 +1,316 @@
+{
+  "cost_scenarios": [
+    {
+      "active_days": 736,
+      "avg_holding_days": 14.593984962406015,
+      "economic_gates": {
+        "all_gates_met": false,
+        "max_drawdown_pct": {
+          "met": false,
+          "threshold": 25.0,
+          "value": 65.97871028098044
+        },
+        "min_trades": {
+          "met": true,
+          "threshold": 50,
+          "value": 133
+        },
+        "net_profit_factor": {
+          "evaluable": true,
+          "met": true,
+          "threshold": 1.1,
+          "value": 1.1489042398999667
+        }
+      },
+      "exits": 133,
+      "fee_bps": 50.0,
+      "gross_max_drawdown_pct": 60.67478873532115,
+      "gross_net_profit_factor": 1.2096596364999226,
+      "gross_total_return": 3.205841590499637,
+      "max_drawdown_pct": 65.97871028098044,
+      "mean_daily_net_return": 0.0005512235738932594,
+      "mean_invested_weight": 0.25095845217243384,
+      "net_profit_factor": 1.1489042398999667,
+      "net_total_return": 1.4320364307819458,
+      "one_way_cost": 0.006,
+      "paused_days": 507,
+      "position_days": 1941,
+      "risk_overlays": {
+        "drawdown_control_triggered": true,
+        "mean_invested_weight": 0.25095845217243384,
+        "paused_days": 507,
+        "stop_exits": 35
+      },
+      "round_trip_cost": 0.012,
+      "slippage_bps": 10.0,
+      "stop_exits": 35,
+      "trades": 133,
+      "up_regime": {
+        "days": 1139,
+        "days_with_positions": 736,
+        "gross_compounded_return": 3.205841590499637,
+        "gross_max_drawdown_pct": 60.67478873532115,
+        "gross_mean_daily_return": 0.0018226717494563309,
+        "gross_win_rate_pct": 34.76733977172959,
+        "net_compounded_return": 1.867920250531586,
+        "net_mean_daily_return": 0.0014858348352757523,
+        "net_win_rate_pct": 34.503950834064966,
+        "paused_days": 507
+      },
+      "win_rate_pct": 14.177489177489178
+    },
+    {
+      "active_days": 736,
+      "avg_holding_days": 14.593984962406015,
+      "economic_gates": {
+        "all_gates_met": false,
+        "max_drawdown_pct": {
+          "met": false,
+          "threshold": 25.0,
+          "value": 69.2400720353874
+        },
+        "min_trades": {
+          "met": true,
+          "threshold": 50,
+          "value": 133
+        },
+        "net_profit_factor": {
+          "evaluable": true,
+          "met": true,
+          "threshold": 1.1,
+          "value": 1.1105883708207862
+        }
+      },
+      "exits": 133,
+      "fee_bps": 90.0,
+      "gross_max_drawdown_pct": 60.67478873532115,
+      "gross_net_profit_factor": 1.2096596364999226,
+      "gross_total_return": 3.205841590499637,
+      "max_drawdown_pct": 69.2400720353874,
+      "mean_daily_net_return": 0.0004194218962120073,
+      "mean_invested_weight": 0.25095845217243384,
+      "net_profit_factor": 1.1105883708207862,
+      "net_total_return": 0.6851602229423215,
+      "one_way_cost": 0.01,
+      "paused_days": 507,
+      "position_days": 1941,
+      "risk_overlays": {
+        "drawdown_control_triggered": true,
+        "mean_invested_weight": 0.25095845217243384,
+        "paused_days": 507,
+        "stop_exits": 35
+      },
+      "round_trip_cost": 0.02,
+      "slippage_bps": 10.0,
+      "stop_exits": 35,
+      "trades": 133,
+      "up_regime": {
+        "days": 1139,
+        "days_with_positions": 736,
+        "gross_compounded_return": 3.205841590499637,
+        "gross_max_drawdown_pct": 60.67478873532115,
+        "gross_mean_daily_return": 0.0018226717494563309,
+        "gross_win_rate_pct": 34.76733977172959,
+        "net_compounded_return": 1.219241936037763,
+        "net_mean_daily_return": 0.0012612768924886997,
+        "net_win_rate_pct": 34.24056189640035,
+        "paused_days": 507
+      },
+      "win_rate_pct": 14.06926406926407
+    }
+  ],
+  "economic_acceptance": "NO-GO",
+  "economic_gates": {
+    "all_scenarios_pass": false,
+    "max_drawdown_pct": 25.0,
+    "min_trades": 50,
+    "net_profit_factor_min": 1.1
+  },
+  "inputs": {
+    "history_floor_utc": "2018-10-01T00:00:00+00:00",
+    "market_universe_source": "config/markets/nobitex_usdt_markets.json",
+    "money_management": "fully_invested_when_trading_cash_when_flat",
+    "position_rule": {
+      "long_only": true,
+      "max_gross_leverage": 1.0,
+      "min_holding_days": 30,
+      "min_holding_exception": "dual_regime_false_liquidates_all",
+      "sizing": "inverse_volatility_normalized_over_held_positions",
+      "volatility": {
+        "lookback_days": 30,
+        "measure": "population_standard_deviation_of_daily_log_returns",
+        "vol_floor_daily": 1e-06,
+        "weight_formula": "inv_vol_over_sum_inv_vol",
+        "weight_update": "on_holding_set_change_then_drift"
+      }
+    },
+    "regime_filters": {
+      "action_when_false": "flat_all",
+      "breadth": {
+        "condition": "mean_log_momentum_gt_zero",
+        "eligibility": "at_least_lookback_days_prior_closes",
+        "lookback_days": 90,
+        "no_eligible_symbols": "filter_false",
+        "type": "mean_90d_log_momentum",
+        "universe": "all_universe_symbols"
+      },
+      "btc": {
+        "base_symbol": "BTCUSDT",
+        "condition": "close_gt_sma",
+        "indicator": "SMA200",
+        "lookback_days": 200
+      },
+      "combination": "logical_and"
+    },
+    "risk_management": {
+      "drawdown_control": {
+        "action_when_paused": "freeze_book_no_entries_no_rotations",
+        "campaign_reset": "dual_regime_down",
+        "resume_condition": "drawdown_lt_resume",
+        "resume_drawdown_pct": 10.0,
+        "stops_remain_active": true,
+        "trigger_drawdown_pct": 15.0
+      },
+      "trailing_stop_loss": {
+        "drawdown_from_peak_pct": 20.0,
+        "min_holding_override": true,
+        "peak": "highest_daily_close_since_entry",
+        "same_day_reentry": false,
+        "trigger": "close_lt_peak_times_one_minus_stop"
+      }
+    },
+    "signal": {
+      "lookback_days": 90,
+      "ranking_metric": "90d_log_momentum",
+      "selection": "top_3",
+      "type": "cross_sectional_momentum_rank"
+    },
+    "turnover_cost_model": {
+      "daily_weight_drift_cost": 0.0,
+      "formula": "one_way_times_sum_abs_weight_changes_on_set_change"
+    },
+    "universe_symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "XRPUSDT",
+      "BNBUSDT",
+      "SOLUSDT",
+      "LTCUSDT",
+      "DOGEUSDT",
+      "DOTUSDT",
+      "TRXUSDT",
+      "ADAUSDT",
+      "LINKUSDT",
+      "AVAXUSDT",
+      "UNIUSDT",
+      "ATOMUSDT",
+      "NEARUSDT",
+      "AAVEUSDT",
+      "FILUSDT",
+      "FETUSDT",
+      "ARBUSDT",
+      "AXSUSDT",
+      "XLMUSDT",
+      "CHZUSDT",
+      "ZRXUSDT",
+      "ENJUSDT",
+      "YFIUSDT",
+      "BATUSDT",
+      "FLOWUSDT",
+      "CRVUSDT",
+      "BCHUSDT",
+      "BLURUSDT",
+      "MAGICUSDT"
+    ]
+  },
+  "retrieved_at_utc": "2026-12-10T09:59:44.461187+00:00",
+  "schema_version": "alix.m19.cs-momentum-active-risk-walk-forward.v1",
+  "scope": "cs_momentum_active_risk",
+  "source": "public_nobitex_ohlcv_history",
+  "source_endpoint": "https://apiv2.nobitex.ir/market/udf/history",
+  "status": "NO-GO",
+  "trading_authorization": "NO-GO",
+  "walk_forward": {
+    "cost_model": "turnover_aware_one_way_cost_on_weight_changes",
+    "end_date": "2026-12-08",
+    "evaluation_days": 2772,
+    "mode": "daily",
+    "regime_down_days": 1633,
+    "regime_filters": {
+      "both_down_days": 997,
+      "both_up_days": 1139,
+      "breadth_only_up_days": 136,
+      "breadth_up_days": 1275,
+      "btc_only_up_days": 500,
+      "btc_up_days": 1639
+    },
+    "regime_up_days": 1139,
+    "rows_loaded": {
+      "AAVEUSDT": 1909,
+      "ADAUSDT": 1900,
+      "ARBUSDT": 1255,
+      "ATOMUSDT": 1571,
+      "AVAXUSDT": 1597,
+      "AXSUSDT": 1733,
+      "BATUSDT": 1563,
+      "BCHUSDT": 2645,
+      "BLURUSDT": 1344,
+      "BNBUSDT": 2547,
+      "BTCUSDT": 2972,
+      "CHZUSDT": 1552,
+      "CRVUSDT": 1431,
+      "DOGEUSDT": 2162,
+      "DOTUSDT": 1921,
+      "ENJUSDT": 1382,
+      "ETHUSDT": 2771,
+      "FETUSDT": 1067,
+      "FILUSDT": 1414,
+      "FLOWUSDT": 1421,
+      "LINKUSDT": 1937,
+      "LTCUSDT": 2768,
+      "MAGICUSDT": 1237,
+      "NEARUSDT": 1555,
+      "SOLUSDT": 1578,
+      "TRXUSDT": 2369,
+      "UNIUSDT": 1964,
+      "XLMUSDT": 2528,
+      "XRPUSDT": 2772,
+      "YFIUSDT": 1448,
+      "ZRXUSDT": 1356
+    },
+    "start_date": "2019-04-25",
+    "symbols_evaluated": [
+      "AAVEUSDT",
+      "ADAUSDT",
+      "ARBUSDT",
+      "ATOMUSDT",
+      "AVAXUSDT",
+      "AXSUSDT",
+      "BATUSDT",
+      "BCHUSDT",
+      "BLURUSDT",
+      "BNBUSDT",
+      "BTCUSDT",
+      "CHZUSDT",
+      "CRVUSDT",
+      "DOGEUSDT",
+      "DOTUSDT",
+      "ENJUSDT",
+      "ETHUSDT",
+      "FETUSDT",
+      "FILUSDT",
+      "FLOWUSDT",
+      "LINKUSDT",
+      "LTCUSDT",
+      "MAGICUSDT",
+      "NEARUSDT",
+      "SOLUSDT",
+      "TRXUSDT",
+      "UNIUSDT",
+      "XLMUSDT",
+      "XRPUSDT",
+      "YFIUSDT",
+      "ZRXUSDT"
+    ]
+  }
+}
