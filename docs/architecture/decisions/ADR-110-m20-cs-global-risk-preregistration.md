@@ -1,15 +1,15 @@
-# ADR-110: M20 pre-registration — All-Time Drawdown Control and Intraday Stop-Loss
+﻿# ADR-110: M20 pre-registration â€” All-Time Drawdown Control and Intraday Stop-Loss
 
-- Status: PRE-REGISTERED (evaluation pending in ADR-111)
+- Status: PRE-REGISTERED (evaluation recorded in ADR-111: NO-GO)
 - Date: 2026-12-11
 - Scope: research pre-registration only; no live trading, no order placement, no economic acceptance
 - Parent decision: ADR-108/ADR-109 (M19 active risk), ADR-106/ADR-107 (M18 dual regime), ADR-105 (M17)
-- Trigger: owner directive 2026-12-10 — replace the campaign-scoped drawdown control with an all-time control and replace the close-based trailing stop with a daily-low intraday stop
+- Trigger: owner directive 2026-12-10 â€” replace the campaign-scoped drawdown control with an all-time control and replace the close-based trailing stop with a daily-low intraday stop
 
 ## Context
 
 - M19 (ADR-109) reduced MaxDD from 76.91% / 83.00% to 65.98% / 69.24% and kept NetPF
-  above 1.10 (1.1489 / 1.1106), but failed the 25% drawdown gate by 2.6–2.8x.
+  above 1.10 (1.1489 / 1.1106), but failed the 25% drawdown gate by 2.6â€“2.8x.
 - The M19 diagnostics identified two structural causes: a close-based 20% stop realised an
   average 23.27% loss from the peak (maximum 33.95%) because overnight gaps jump through
   the trigger, and the campaign-scoped peak reset let successive campaign losses compound
@@ -41,7 +41,7 @@
 
 - Peak: highest daily close since entry, including the entry-day close.
 - Stop price: `peak * (1 - 0.20)`.
-- Trigger: `daily_low < stop_price` — strictly below the stop. A low exactly at the stop
+- Trigger: `daily_low < stop_price` â€” strictly below the stop. A low exactly at the stop
   price does not trigger.
 - Execution: the position is closed **during the day at the stop price**, not at the
   daily close. This is the owner's explicit instruction and is locked before evaluation.
@@ -60,7 +60,7 @@
 - The measure is the current drawdown of **net portfolio equity** from the **all-time**
   equity peak: `drawdown_t = 1 - equity_t / peak_equity_t`, where `peak_equity_t` is the
   maximum net equity since the start of the window.
-- The peak **never resets** — not on a dual-regime DOWN, not on a pause, not on a new
+- The peak **never resets** â€” not on a dual-regime DOWN, not on a pause, not on a new
   campaign. `campaign_reset = none`.
 - If drawdown > 15%, the strategy enters the paused state. If paused and drawdown < 10%,
   it resumes. The resume threshold is strictly below 10%.
@@ -81,7 +81,7 @@
   weights drifted to the decision close and new weights the inverse-vol targets.
 - A stop exit costs `one_way * position_weight_at_the_start_of_the_period`.
 - Full entry costs 1.0 one-way, full liquidation costs 1.0 one-way, and a one-for-one
-  equal-weight replacement costs 2/3 one-way, matching M16–M19.
+  equal-weight replacement costs 2/3 one-way, matching M16â€“M19.
 - Weight drift between set changes is not charged; there is no daily rebalancing.
 
 ### Gates and costs
@@ -135,3 +135,13 @@
 - Runner: `scripts/run_m20_cs_global_risk.py` with a required `--walk-forward` mode.
 - Tests: `tests/unit/test_m20_global_risk.py`, mock data only.
 - Data source for evaluation: Nobitex public OHLCV history API, daily resolution.
+## Follow-up
+
+- Evaluated in ADR-111: **NO-GO**. The all-time 15% / 10% control and the 20% daily-low
+  intraday stop met the MaxDD gate (20.60% / 21.00%, within the 25% cap) and kept NetPF
+  above 1.10 (2.1849 / 2.1600), but produced only 1 entry / 1 stop exit (min 50) across
+  2,772 evaluation days. The strategy paused permanently on 2019-06-26 after the lone BTC
+  position stopped out on 2019-06-25 (-20% gross, filled at the stop price), leaving a
+  cash book under a never-reset all-time peak (20.60% / 21.00% drawdown) that can never
+  fall below the 10% resume threshold. This is the pre-registered one-way-ratchet outcome,
+  not a post-hoc finding. Trading authorization and economic acceptance remain NO-GO.
