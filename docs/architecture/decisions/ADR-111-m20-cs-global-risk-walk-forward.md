@@ -123,3 +123,11 @@ This addendum records integrity/correction notes. The NO-GO result and the histo
 - Reproducibility/provenance limitation: the walk-forward was executed outside a tracked GitHub Actions research workflow (local execution). This is non-compliant with the current operating instruction ("all tests/evaluations only in GitHub Actions"). M20 is NOT promoted; the result remains NO-GO. Future runs must use the dedicated research workflow with run ID, dataset SHA256, cutoff, and gate evidence.
 
 Status remains **NO-GO**. Trading authorization remains **NO-GO**. No M20 parameter was changed after observing results.
+
+
+## Preflight hardening follow-up (2026-12-14, no historical rewrite)
+
+- M20 verdict remains **NO-GO**. No historical metric/result was changed.
+- Dependency audit blocker (from `a0c8251` context) remains factual: `orjson==3.13.0` is flagged by `PYSEC-2026-4403/4404/4405/4406`; no fixed PyPI release was observed at hardening time (`3.13.0` latest observed). `orjson` is a transitive dependency required by `ccxt==4.5.89` and `freqtrade==2026.7` (per package metadata). No `pip-audit --ignore-vuln`, no downgrade, no `--no-deps`, no site-packages patch was applied.
+- CI was hardened structurally: dependency audit is an independent job (`dependency-audit`) while unit tests/coverage still run in `quality`; overall CI still fails when audit fails. No security/quality gate weakened.
+- Evidence status for this hardening change: GitHub Actions run IDs/coverage must be taken from the pushed research commit's Actions runs (no local test/audit execution).
