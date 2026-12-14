@@ -1,0 +1,115 @@
+{
+  "status": "PRE_REGISTERED",
+  "scope": "cs_momentum_global_risk",
+  "schema_version": "alix.cs-momentum-global-risk-preregistration.v1",
+  "date_utc": "2026-12-11T16:30:00Z",
+  "pre_registration": {
+    "strategy_id": "M20-CS-GR",
+    "family": "cross_sectional_momentum_dual_regime_global_risk",
+    "market_universe_source": "config/markets/nobitex_usdt_markets.json",
+    "asset_universe": "the 31 USDT-quoted Nobitex markets in the universe file (BTCUSDT included), each with >= 300 daily public candles",
+    "regime_filters": {
+      "btc": {
+        "base_symbol": "BTCUSDT",
+        "indicator": "SMA200",
+        "lookback_days": 200,
+        "condition": "close > SMA200"
+      },
+      "breadth": {
+        "type": "mean_90d_log_momentum",
+        "lookback_days": 90,
+        "universe": "all_31_usdt_markets",
+        "eligibility": "symbols_with_at_least_90_prior_daily_closes_at_the_signal_timestamp",
+        "condition": "mean_log_momentum > 0",
+        "no_eligible_symbols": "filter_false"
+      },
+      "combination": "logical_and",
+      "action_when_false": "flat_all"
+    },
+    "entry_condition": "btc_filter_up_and_breadth_filter_up",
+    "signal": {
+      "type": "cross_sectional_momentum_rank",
+      "lookback_days": 90,
+      "ranking_metric": "90d_log_momentum",
+      "selection": "top_3"
+    },
+    "position_rule": {
+      "long_only": true,
+      "max_gross_leverage": 1.0,
+      "sizing": "inverse_volatility_normalized_over_held_positions",
+      "min_holding_days": 30,
+      "min_holding_exception": "dual_regime_false_liquidates_all",
+      "stop_loss_overrides_min_holding": true,
+      "volatility": {
+        "lookback_days": 30,
+        "measure": "population_standard_deviation_of_daily_log_returns",
+        "weight_formula": "weight_i = (1 / vol_i) / sum_j(1 / vol_j)",
+        "weight_update": "on_holding_set_change_then_drift_with_returns",
+        "vol_floor_daily": 0.000001,
+        "fallback_if_vol_unavailable": "equal_weights"
+      }
+    },
+    "risk_management": {
+      "intraday_stop_loss": {
+        "drawdown_from_peak_pct": 20.0,
+        "peak_definition": "highest_daily_close_since_entry_including_entry_day",
+        "trigger": "daily_low < peak * (1 - 0.20)",
+        "execution": "intraday_at_stop_price",
+        "fill_price": "peak * (1 - 0.20)",
+        "exit_cost_charged": true,
+        "same_day_reentry": false,
+        "reentry": "allowed_from_the_next_decision_after_the_stop_day",
+        "peak_reset_on_reentry": true,
+        "gap_through": "fill_at_the_stop_price_as_specified; no additional gap slippage beyond the cost scenario",
+        "min_holding_override": true
+      },
+      "drawdown_control": {
+        "trigger_drawdown_pct": 15.0,
+        "resume_drawdown_pct": 10.0,
+        "measure": "current_drawdown_of_net_portfolio_equity_from_all_time_peak",
+        "peak_definition": "maximum_net_equity_since_window_start",
+        "peak_reset": "never",
+        "campaign_reset": "none",
+        "action_when_paused": "freeze_book_no_new_entries_no_rotation_sells_no_rebalancing",
+        "stops_remain_active_while_paused": true,
+        "resume_condition": "drawdown < 10%",
+        "regime_down_behavior": "liquidate_all_but_keep_all_time_peak_and_pause_state",
+        "if_all_positions_stopped_during_pause": "remain_paused_in_cash_until_drawdown_falls_below_the_resume_threshold_or_the_window_ends",
+        "known_property": "because the peak never resets and a cash book cannot recover, a pause entered after every position has stopped is a one-way ratchet; this property is part of the locked design and is not changed after the results",
+        "rationale": "the owner explicitly removed the campaign reset; the controller must therefore be evaluated as a true all-time rule, even if it halts the strategy permanently"
+      }
+    },
+    "turnover_cost_model": {
+      "one_way_cost_fraction": "(fee_bps + slippage_bps) / 10000",
+      "cost_fraction_formula": "one_way_cost_fraction * sum_i(abs(w_new_i - w_old_i))",
+      "old_weights": "drifted to the decision close",
+      "new_weights": "inverse-volatility targets over the new holding set",
+      "stop_exit_cost": "one_way_cost_fraction * position_weight_at_the_start_of_the_period",
+      "full_entry_cost_in_one_way_fractions": 1.0,
+      "full_liquidation_cost_in_one_way_fractions": 1.0,
+      "one_for_one_equal_weight_replacement_cost_in_one_way_fractions": 0.666666666667,
+      "cost_for_weight_drift_between_set_changes": 0.0
+    },
+    "trades_definition": "new_position_entries",
+    "economic_gates": {
+      "net_profit_factor": 1.10,
+      "min_trades": 50,
+      "max_drawdown_pct": 25.0
+    },
+    "cost_scenarios": {
+      "fee_bps": [50, 90],
+      "slippage_bps": [10, 10]
+    },
+    "constraints": {
+      "exchange": "nobitex",
+      "quote_currency": "USDT",
+      "arbitrage": false,
+      "budget": "zero",
+      "live_trading": false,
+      "order_placement": false
+    }
+  },
+  "trading_authorization": "NO-GO",
+  "economic_acceptance": "NO-GO",
+  "promotion_status": "BLOCKED_PENDING_EVALUATION"
+}

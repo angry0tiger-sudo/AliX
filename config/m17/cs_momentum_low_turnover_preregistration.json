@@ -1,0 +1,53 @@
+{
+  "status": "NEEDS_LOCAL_REVIEW",
+  "scope": "cs_momentum_low_turnover",
+  "schema_version": "alix.cs-momentum-low-turnover-preregistration.v1",
+  "date_utc": "2026-12-10T09:00:00Z",
+  "pre_registration": {
+    "strategy_id": "M17-CS-LT",
+    "family": "cross_sectional_momentum_with_regime_filter_low_turnover",
+    "market_universe_source": "config/markets/nobitex_usdt_markets.json",
+    "asset_universe": "USDT-quoted Nobitex markets with >= 300 daily public candles",
+    "regime_filter": {
+      "base_symbol": "BTCUSDT",
+      "indicator": "SMA200",
+      "lookback_days": 200,
+      "condition": "close > SMA200",
+      "action_when_up": "enable_long_top3",
+      "action_when_down": "flat_all"
+    },
+    "signal": {
+      "type": "cross_sectional_momentum_rank",
+      "lookback_days": 90,
+      "ranking_metric": "90d_log_momentum",
+      "selection": "top_3"
+    },
+    "position_rule": {
+      "long_only": true,
+      "max_gross_leverage": 1.0,
+      "sizing": "equal_weight_held_positions",
+      "min_holding_days": 30,
+      "min_holding_exception": "regime_down_liquidates_all"
+    },
+    "economic_gates": {
+      "net_profit_factor": 1.10,
+      "min_trades": 50,
+      "max_drawdown_pct": 25.0
+    },
+    "cost_scenarios": {
+      "fee_bps": [50, 90],
+      "slippage_bps": [10, 10]
+    },
+    "constraints": {
+      "exchange": "nobitex",
+      "quote_currency": "USDT",
+      "arbitrage": false,
+      "budget": "zero",
+      "live_trading": false,
+      "order_placement": false
+    }
+  },
+  "trading_authorization": "NO-GO",
+  "economic_acceptance": "NO-GO",
+  "promotion_status": "BLOCKED_NO_ECONOMIC_GATE"
+}
