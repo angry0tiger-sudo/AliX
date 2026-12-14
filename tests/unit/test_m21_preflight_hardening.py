@@ -1,4 +1,4 @@
-﻿"""Mock-only tests for M21 preflight hardening (no network, no execution)."""
+"""Mock-only tests for M21 preflight hardening (no network, no execution)."""
 
 from __future__ import annotations
 
@@ -11,13 +11,16 @@ from risk.m21_data_contracts import (
     ALLOWED_INTRADAY_TIMEFRAMES as CONTRACT_TFS,
     PRE_HACK_DATA_CUTOFF_CEILING_UTC as CONTRACT_CUTOFF,
     Candle,
+    canonical_dataset_payload,
     dataset_sha256,
     manifest_matches_dataset,
     validate_candles,
     validate_cutoff_not_after_pre_hack,
+    validate_output_path,
     validate_timeframe,
 )
 from risk.m21_recovery_state_machine import (
+    IntradayBar,
     M21Config,
     M21Snapshot,
     M21State,
@@ -25,10 +28,12 @@ from risk.m21_recovery_state_machine import (
     complete_recovery_success,
     drawdown_from_peak,
     enter_pause,
+    evaluate_intraday_stop,
     fail_recovery_probe,
     probe_failed,
     recovery_succeeded,
     recovery_target,
+    resolve_stop_vs_regime_down,
     should_pause,
     start_recovery_probe,
     stop_fill_price,
@@ -66,7 +71,7 @@ def test_recovery_not_satisfied_at_pause_entry() -> None:
         probe_open=False,
     )
     assert should_pause(84.0, 100.0, cfg) is True
-    assert recovery_succeeded(snap, cfg) is False
+    assert recovery_succeeded(snap, cfg, dual_regime_up_on_confirmation=True) is False
     assert recovery_target(100.0, cfg) == 90.0
 
 
@@ -123,7 +128,7 @@ def test_campaign_peak_resets_only_on_successful_recovery() -> None:
         failed_probe_count=1,
         probe_open=True,
     )
-    ok = complete_recovery_success(snap, cfg)
+    ok = complete_recovery_success(snap, cfg, dual_regime_up_on_confirmation=True)
     assert ok.state == M21State.NORMAL
     assert ok.campaign_peak_equity == 100.0
     assert ok.campaign_peak_at_pause is None
@@ -150,8 +155,18 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
         paused.failed_probe_count,
         paused.probe_open,
     )
-    assert can_start_recovery_probe(blocked, dual_regime_up=False) is False
-    assert can_start_recovery_probe(blocked, dual_regime_up=True) is True
+    assert (
+        can_start_recovery_probe(blocked, dual_regime_up=False, btc_close_above_sma200=True)
+        is False
+    )
+    assert (
+        can_start_recovery_probe(blocked, dual_regime_up=True, btc_close_above_sma200=False)
+        is False
+    )
+    assert (
+        can_start_recovery_probe(blocked, dual_regime_up=True, btc_close_above_sma200=True)
+        is True
+    )
     probe = start_recovery_probe(blocked)
     assert probe.state == M21State.RECOVERY_PROBE
 
@@ -185,6 +200,7 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
             probe2.probe_open,
         ),
         cfg,
+        dual_regime_up_on_confirmation=True,
     )
     assert recovered.state == M21State.NORMAL
     assert recovered.failed_probe_count == 1
@@ -203,19 +219,19 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
         ),
         cfg,
     )
-    probe3 = start_recovery_probe(
-        M21Snapshot(
-            paused_again.all_time_peak_equity,
-            paused_again.campaign_peak_equity,
-            paused_again.campaign_peak_at_pause,
-            paused_again.pause_anchor_equity,
-            paused_again.equity,
-            paused_again.state,
-            0,
-            1,
-            False,
-        )
+    ready = M21Snapshot(
+        paused_again.all_time_peak_equity,
+        paused_again.campaign_peak_equity,
+        paused_again.campaign_peak_at_pause,
+        paused_again.pause_anchor_equity,
+        paused_again.equity,
+        paused_again.state,
+        0,
+        1,
+        False,
     )
+    assert can_start_recovery_probe(ready, dual_regime_up=True, btc_close_above_sma200=True)
+    probe3 = start_recovery_probe(ready)
     failed2 = fail_recovery_probe(probe3, cfg)
     assert failed2.state == M21State.HALTED
     assert failed2.failed_probe_count == 2
@@ -242,7 +258,9 @@ def test_probe_failure_conditions() -> None:
         (100.0, 90.0, 90.0, None),
     ],
 )
-def test_stop_fill_gap_model(open_p: float, low_p: float, stop_p: float, expected: float | None) -> None:
+def test_stop_fill_gap_model(
+    open_p: float, low_p: float, stop_p: float, expected: float | None
+) -> None:
     assert stop_fill_price(stop_price=stop_p, bar_open=open_p, bar_low=low_p) == expected
 
 
@@ -329,13 +347,25 @@ def test_candle_validation_rejects_d_w_future_incomplete_duplicate_missing() -> 
     validate_candles(good, timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
 
     with pytest.raises(ValueError, match="candle_after_cutoff"):
-        validate_candles([Candle(datetime(2025, 6, 18, 0, 0, tzinfo=UTC), 1, 1, 1, 1, 1)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+        validate_candles(
+            [Candle(datetime(2025, 6, 18, 0, 0, tzinfo=UTC), 1, 1, 1, 1, 1)],
+            timeframe="1h",
+            data_cutoff_utc="2025-06-17T23:59:59Z",
+        )
     with pytest.raises(ValueError, match="incomplete_candle"):
-        validate_candles([Candle(base, 1, 1, 1, 1, 1, is_complete=False)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+        validate_candles(
+            [Candle(base, 1, 1, 1, 1, 1, is_complete=False)],
+            timeframe="1h",
+            data_cutoff_utc="2025-06-17T23:59:59Z",
+        )
     with pytest.raises(ValueError, match="duplicate_candle"):
         validate_candles([good[0], good[0]], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
     with pytest.raises(ValueError, match="missing_interval"):
-        validate_candles([good[0], Candle(base.replace(hour=2), 1, 1, 1, 1, 1)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+        validate_candles(
+            [good[0], Candle(base.replace(hour=2), 1, 1, 1, 1, 1)],
+            timeframe="1h",
+            data_cutoff_utc="2025-06-17T23:59:59Z",
+        )
     with pytest.raises(ValueError, match="non_monotonic_timestamp"):
         validate_candles([good[1], good[0]], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
 
@@ -374,7 +404,11 @@ def test_workflow_and_runner_contract_files_present() -> None:
     assert "pip-audit -r requirements.lock" in ci
     assert "--ignore-vuln" not in ci
     assert "Unit tests and coverage (mock-only)" in ci
-    assert "research/**" in ci
+    assert "unit-tests-coverage:" in ci
+    # CI runs on push (including research branches) + PR + workflow_dispatch; no branch allowlist.
+    assert "push:" in ci
+    assert "pull_request:" in ci
+    assert "continue-on-error" not in ci
 
 
 def test_runner_main_is_fail_closed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -410,6 +444,97 @@ def test_state_machine_error_paths() -> None:
     normal = M21Snapshot(100.0, 100.0, 100.0, 84.0, 84.0, M21State.NORMAL, 0, 0, False)
     with pytest.raises(ValueError, match="probe_requires_paused_state"):
         start_recovery_probe(normal)
-    not_recovered = M21Snapshot(100.0, 100.0, 100.0, 84.0, 84.0, M21State.RECOVERY_PROBE, 0, 0, True)
+    not_recovered = M21Snapshot(
+        100.0, 100.0, 100.0, 84.0, 84.0, M21State.RECOVERY_PROBE, 0, 0, True
+    )
     with pytest.raises(ValueError, match="recovery_target_not_met"):
-        complete_recovery_success(not_recovered, cfg)
+        complete_recovery_success(not_recovered, cfg, dual_regime_up_on_confirmation=True)
+    with pytest.raises(ValueError, match="recovery_requires_active_probe"):
+        complete_recovery_success(normal, cfg, dual_regime_up_on_confirmation=True)
+    with pytest.raises(ValueError, match="probe_failure_requires_active_probe"):
+        fail_recovery_probe(normal, cfg)
+
+
+def test_recovery_success_requires_confirmation_and_active_probe() -> None:
+    cfg = M21Config()
+    probe = M21Snapshot(100.0, 100.0, 100.0, 84.0, 91.0, M21State.RECOVERY_PROBE, 0, 0, True)
+    assert recovery_succeeded(probe, cfg, dual_regime_up_on_confirmation=False) is False
+    with pytest.raises(ValueError, match="recovery_target_not_met"):
+        complete_recovery_success(probe, cfg, dual_regime_up_on_confirmation=False)
+    not_probe = M21Snapshot(100.0, 100.0, 100.0, 84.0, 91.0, M21State.RISK_OFF_PAUSED, 0, 0, False)
+    assert recovery_succeeded(not_probe, cfg, dual_regime_up_on_confirmation=True) is False
+
+
+def test_stop_vs_regime_down_tie_break_and_no_same_day_reentry() -> None:
+    bars = [
+        IntradayBar(0, 100.0, 101.0, 99.0, 100.0),
+        IntradayBar(60, 99.0, 99.5, 88.0, 89.0),  # stop triggers here
+        IntradayBar(120, 89.0, 95.0, 88.5, 94.0),
+    ]
+    decision = evaluate_intraday_stop(stop_price=90.0, bars=bars)
+    assert decision.triggered is True
+    assert decision.fill_price == 90.0
+    assert decision.bar_index == 1
+    outcome = resolve_stop_vs_regime_down(stop_triggered=decision.triggered, regime_down_at_close=True)
+    assert outcome["stop_executed_intraday"] is True
+    assert outcome["flatten_remaining_at_close"] is False
+    assert outcome["same_day_reentry_allowed"] is False
+
+    # regime down only at close, no stop
+    no_stop = evaluate_intraday_stop(stop_price=80.0, bars=bars)
+    assert no_stop.triggered is False
+    outcome2 = resolve_stop_vs_regime_down(stop_triggered=False, regime_down_at_close=True)
+    assert outcome2["flatten_remaining_at_close"] is True
+    assert outcome2["same_day_reentry_allowed"] is True
+
+
+def test_intraday_bars_must_be_time_ordered() -> None:
+    bars = [IntradayBar(60, 1, 1, 1, 1), IntradayBar(60, 1, 1, 1, 1)]
+    with pytest.raises(ValueError, match="intraday_bars_not_monotonic"):
+        evaluate_intraday_stop(stop_price=0.5, bars=bars)
+
+
+def test_data_contract_timezone_alignment_ohlcv_and_output_path() -> None:
+    with pytest.raises(ValueError, match="timezone_required"):
+        validate_candles(
+            [Candle(datetime(2025, 6, 1, 0, 0), 1, 2, 0.5, 1.5, 10)],  # naive
+            timeframe="1h",
+            data_cutoff_utc="2025-06-17T23:59:59Z",
+        )
+
+    base = datetime(2025, 6, 1, 0, 5, tzinfo=UTC)  # not aligned
+    with pytest.raises(ValueError, match="timestamp_not_aligned_to_timeframe"):
+        validate_candles([Candle(base, 1, 2, 0.5, 1.5, 10)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+
+    aligned = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
+    with pytest.raises(ValueError, match="invalid_ohlc"):
+        validate_candles([Candle(aligned, 2, 1, 0.5, 1.5, 10)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+    with pytest.raises(ValueError, match="invalid_volume"):
+        validate_candles([Candle(aligned, 1, 2, 0.5, 1.5, -1)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+    with pytest.raises(ValueError, match="invalid_price_open"):
+        validate_candles([Candle(aligned, float("nan"), 2, 0.5, 1.5, 1)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+
+    # close time after cutoff (candle starts before cutoff but ends after)
+    late_start = datetime(2025, 6, 17, 23, 30, tzinfo=UTC)
+    with pytest.raises(ValueError, match="candle_close_after_cutoff"):
+        validate_candles([Candle(late_start, 1, 2, 0.5, 1.5, 1)], timeframe="1h", data_cutoff_utc="2025-06-17T23:59:59Z")
+
+    assert validate_output_path("reports/m21.json") == "reports/m21.json"
+    with pytest.raises(ValueError, match="output_path_must_be_under_reports"):
+        validate_output_path("tmp/m21.json")
+    with pytest.raises(ValueError, match="output_path_not_allowed"):
+        validate_output_path("../reports/m21.json")
+    with pytest.raises(ValueError, match="output_path_not_allowed"):
+        validate_output_path("/tmp/m21.json")
+
+
+def test_dataset_hash_is_independent_and_canonical() -> None:
+    payload_a = {"symbol": "BTCUSDT", "candles": [1, 2], "meta": {"tf": "1h"}}
+    payload_b = {"meta": {"tf": "1h"}, "candles": [1, 2], "symbol": "BTCUSDT"}
+    assert canonical_dataset_payload(payload_a) == canonical_dataset_payload(payload_b)
+    sha = dataset_sha256(payload_a)
+    assert sha == dataset_sha256(payload_b)
+    manifest = {"dataset_sha256": sha, "artifact_sha256": "different"}
+    assert manifest["dataset_sha256"] != manifest["artifact_sha256"]
+    assert manifest_matches_dataset(manifest, payload_a) is True
+    assert manifest_matches_dataset({"dataset_sha256": None}, payload_a) is False

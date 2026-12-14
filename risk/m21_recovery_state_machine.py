@@ -1,4 +1,4 @@
-﻿"""M21 recovery drawdown state machine (design/spec reference, NO EXECUTION).
+"""M21 recovery drawdown state machine (design/spec reference, NO EXECUTION).
 
 Pure domain logic for pre-registration validation and mock tests only.
 No I/O, no exchange access, no orders, no walk-forward.
@@ -165,3 +165,45 @@ def stop_fill_price(*, stop_price: float, bar_open: float, bar_low: float) -> fl
     if bar_open < stop_price:
         return bar_open
     return stop_price
+
+
+@dataclass(frozen=True)
+class IntradayBar:
+    ts_utc_minute: int
+    open: float
+    high: float
+    low: float
+    close: float
+
+
+@dataclass(frozen=True)
+class StopDecision:
+    triggered: bool
+    fill_price: float | None
+    bar_index: int | None
+
+
+def evaluate_intraday_stop(*, stop_price: float, bars: list[IntradayBar]) -> StopDecision:
+    '''Evaluate stop using intraday bars in timestamp order only (no lookahead).'''
+    last_ts: int | None = None
+    for idx, bar in enumerate(bars):
+        if last_ts is not None and bar.ts_utc_minute <= last_ts:
+            raise ValueError("intraday_bars_not_monotonic")
+        last_ts = bar.ts_utc_minute
+        fill = stop_fill_price(stop_price=stop_price, bar_open=bar.open, bar_low=bar.low)
+        if fill is not None:
+            return StopDecision(triggered=True, fill_price=fill, bar_index=idx)
+    return StopDecision(triggered=False, fill_price=None, bar_index=None)
+
+
+def resolve_stop_vs_regime_down(*, stop_triggered: bool, regime_down_at_close: bool) -> dict[str, bool]:
+    '''Tie-break: intraday stop executes first; regime-down applies to remaining exposure at close.
+
+    Same-day re-entry is forbidden after a stop.
+    '''
+    return {
+        "stop_executed_intraday": stop_triggered,
+        "flatten_remaining_at_close": regime_down_at_close and not stop_triggered,
+        "regime_down_evaluated_at_close": regime_down_at_close,
+        "same_day_reentry_allowed": not stop_triggered,
+    }

@@ -83,6 +83,7 @@ jobs:
           RUNNER_MODULE: ${{ inputs.runner_module }}
           FEE_BPS: ${{ inputs.fee_bps }}
           SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+          OUTPUT_PATH: ${{ inputs.output_path }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -106,7 +107,10 @@ jobs:
           slip = float(os.environ['SLIPPAGE_BPS'])
           if (fee, slip) not in {(50.0, 10.0), (90.0, 10.0)}:
               raise SystemExit('cost scenario not pre-registered')
-          print('compliance_ok', cutoff.isoformat(), tf, allowed[tf], mod, fee, slip)
+          out=os.environ.get('OUTPUT_PATH','')
+          if not out.startswith('reports/') or '..' in out.split('/') or out.startswith('/'):
+              raise SystemExit('output_path must stay under reports/ (no traversal/absolute)')
+          print('compliance_ok', cutoff.isoformat(), tf, allowed[tf], mod, fee, slip, out)
           PY
 
       - name: Set up Python

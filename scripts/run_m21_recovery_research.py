@@ -1,4 +1,4 @@
-﻿"""Fail-closed M21 research runner interface (NO EXECUTION).
+"""Fail-closed M21 research runner interface (NO EXECUTION).
 
 This module provides a compliant, auditable CLI contract for future research
 runs. It intentionally DOES NOT fetch data, run walk-forward, backtest, or
@@ -11,6 +11,8 @@ import argparse
 import json
 import sys
 from datetime import UTC, datetime
+
+from risk.m21_data_contracts import validate_output_path
 
 PRE_HACK_DATA_CUTOFF_CEILING_UTC = "2025-06-17T23:59:59Z"
 ALLOWED_INTRADAY_TIMEFRAMES = {"15m": 15, "30m": 30, "1h": 60, "4h": 240}
@@ -48,6 +50,7 @@ def validate_args(args: argparse.Namespace) -> dict[str, object]:
     if scenario not in ALLOWED_COST_SCENARIOS:
         raise ValueError("cost_scenario_not_pre_registered")
     resolution = ALLOWED_INTRADAY_TIMEFRAMES[str(args.intraday_timeframe)]
+    output = validate_output_path(str(args.output))
     return {
         "status": "NOT_EXECUTED",
         "reason": "FAIL_CLOSED_NO_COMPLIANT_M21_EXECUTION_PATH",
@@ -64,7 +67,12 @@ def validate_args(args: argparse.Namespace) -> dict[str, object]:
         "pre_hack_data_cutoff_ceiling_utc": ceiling.isoformat(),
         "fee_bps": scenario[0],
         "slippage_bps": scenario[1],
-        "output": str(args.output),
+        "output": output,
+        "dataset_sha256": None,
+        "artifact_sha256": None,
+        "evaluation_window": None,
+        "trade_counts": None,
+        "economic_gates": None,
     }
 
 
