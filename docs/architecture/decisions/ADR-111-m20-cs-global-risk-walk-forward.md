@@ -104,3 +104,22 @@ The all-time drawdown control, as locked, is a structural one-way ratchet for th
 - Tests: `tests/unit/test_m20_global_risk.py`
 - Walk-forward artifact: `reports/m20_cs_global_risk_walk_forward.json`
 - This record: `docs/architecture/decisions/ADR-111-m20-cs-global-risk-walk-forward.md`
+
+## Addendum (2026-12-14 postmortem, no historical rewrite)
+
+This addendum records integrity/correction notes. The NO-GO result and the historical metrics above are unchanged.
+
+- Trade count: **1 entry / 1 exit / 1 stop exit** (both cost scenarios). This is below the locked minimum-trades gate (**50**) and is a decisive gate failure.
+- Permanent halt: the strategy entered the all-time drawdown pause on **2019-06-26** (after the 2019-06-25 BTCUSDT intraday stop) and never resumed; the pause persisted to the end of the evaluated window. This is the pre-registered one-way-ratchet property, a **structural design limitation** of M20 (all-time peak never resets + cash book cannot recover), not a post-hoc interpretation.
+- Artifact window mismatch (declared): the ADR text above states `2019-04-25 to 2026-12-08, 2,772 evaluation days`, but the recorded JSON artifact reports `end_date=2026-12-12`, `evaluation_days=2776`, `paused_days=2714`, row-level paused rows `2710` over `2772` rows. The structural finding is identical across these windows/counting views (single trade, permanent halt after 2019-06-26, min-trades gate FAIL, MaxDD/NetPF gates as recorded), but the date/count mismatch is an integrity defect and is explicitly acknowledged here.
+- Data/timeframe compliance mismatch (declared): the M20 runner fetched public Nobitex OHLCV using `resolution=D` (`market/udf/history`). For future research this is non-compliant with the project instruction requiring intraday-only resolutions (15m/30m/1h/4h) and deriving daily low from allowed intraday candles only; D/W direct fetch is disallowed going forward. M20 historical artifact remains as-is (NO-GO) and is not rewritten.
+- Evaluation provenance (this recorded artifact):
+  - Evaluation commit (artifact added): `4e233535c6a9abf9cae532cb0ae26a25448beee6` (`docs(research): record M20 global-risk walk-forward evaluation (NO-GO)`, branch `research/opencode-ci`).
+  - Implementation commit: `d809bad31db455655544d9479c1ef8e6a52a76d3`.
+  - Artifact path: `reports/m20_cs_global_risk_walk_forward.json`.
+  - Artifact SHA256: `6c60cb58ecc3369d5b7cf283c4bed4301efa87b9eeddbf465f8d58252ed61f97`.
+  - Artifact source endpoint: `https://apiv2.nobitex.ir/market/udf/history` (public OHLCV, as recorded in artifact).
+  - Data cutoff (artifact): `2026-12-12` (end_date), retrieved_at_utc `2026-12-14T05:17:24.216632+00:00`.
+- Reproducibility/provenance limitation: the walk-forward was executed outside a tracked GitHub Actions research workflow (local execution). This is non-compliant with the current operating instruction ("all tests/evaluations only in GitHub Actions"). M20 is NOT promoted; the result remains NO-GO. Future runs must use the dedicated research workflow with run ID, dataset SHA256, cutoff, and gate evidence.
+
+Status remains **NO-GO**. Trading authorization remains **NO-GO**. No M20 parameter was changed after observing results.

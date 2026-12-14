@@ -1,0 +1,183 @@
+﻿name: Research Walk-Forward (M-series, auditable)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner_module:
+        description: "Python module to run (e.g. scripts.run_m20_cs_global_risk)"
+        required: true
+        type: string
+      output_path:
+        description: "Artifact output path under reports/"
+        required: true
+        type: string
+      data_cutoff_utc:
+        description: "Hard data cutoff (ISO-8601, must be <= pre-hack cutoff)"
+        required: true
+        type: string
+      allowed_timeframes:
+        description: "Comma-separated intraday timeframes (15m,30m,1h,4h only)"
+        required: true
+        default: "15m,30m,1h,4h"
+        type: string
+      cost_scenarios:
+        description: "Cost scenarios label (recorded in manifest)"
+        required: true
+        default: "fee50_slip10;fee90_slip10"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  walk-forward:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      ALIX_ENV: paper
+      ALIX_DRY_RUN: "true"
+      ALIX_ALLOW_LIVE_TRADING: "false"
+      PRE_HACK_DATA_CUTOFF_UTC: "2026-02-28T23:59:59Z" # pinned pre-hack ceiling; must be reviewed deliberately
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Safety invariants (hard fail)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${ALIX_DRY_RUN}" = "true"
+          test "${ALIX_ALLOW_LIVE_TRADING}" = "false"
+          echo "Champion=null" >> "$GITHUB_STEP_SUMMARY"
+          echo "order_permission=false" >> "$GITHUB_STEP_SUMMARY"
+          echo "trading_authorization=NO-GO" >> "$GITHUB_STEP_SUMMARY"
+          echo "private_api_calls=0" >> "$GITHUB_STEP_SUMMARY"
+          echo "real_order_attempts=0" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate compliance inputs
+        shell: bash
+        env:
+          DATA_CUTOFF_UTC: ${{ inputs.data_cutoff_utc }}
+          ALLOWED_TIMEFRAMES: ${{ inputs.allowed_timeframes }}
+          RUNNER_MODULE: ${{ inputs.runner_module }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re, sys
+          from datetime import datetime, timezone
+          cutoff = datetime.fromisoformat(os.environ['DATA_CUTOFF_UTC'].replace('Z','+00:00'))
+          ceiling = datetime.fromisoformat(os.environ['PRE_HACK_DATA_CUTOFF_UTC'].replace('Z','+00:00'))
+          if cutoff.tzinfo is None or ceiling.tzinfo is None:
+              raise SystemExit('cutoff must be timezone-aware')
+          if cutoff > ceiling:
+              raise SystemExit(f'data_cutoff_utc {cutoff.isoformat()} exceeds pre-hack ceiling {ceiling.isoformat()}')
+          allowed = {'15m','30m','1h','4h'}
+          tfs = [t.strip() for t in os.environ['ALLOWED_TIMEFRAMES'].split(',') if t.strip()]
+          bad = [t for t in tfs if t not in allowed]
+          if bad or not tfs:
+              raise SystemExit(f'disallowed/empty timeframes: {bad or tfs}; allowed={sorted(allowed)}')
+          mod = os.environ['RUNNER_MODULE']
+          if not re.fullmatch(r'[A-Za-z0-9_.]+', mod) or not mod.startswith('scripts.'):
+              raise SystemExit('runner_module must be a scripts.* module name')
+          print('compliance_ok', cutoff.isoformat(), sorted(tfs), mod)
+          PY
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install pip==25.2
+          python -m pip install -r requirements.txt
+
+      - name: Run walk-forward (no live trading)
+        id: runwf
+        shell: bash
+        env:
+          RUNNER_MODULE: ${{ inputs.runner_module }}
+          OUTPUT_PATH: ${{ inputs.output_path }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$OUTPUT_PATH")"
+          python -m "$RUNNER_MODULE" --walk-forward --output "$OUTPUT_PATH"
+          python - <<'PY'
+          import hashlib, json, os
+          p=os.environ['OUTPUT_PATH']
+          b=open(p,'rb').read()
+          print('artifact_sha256='+hashlib.sha256(b).hexdigest())
+          d=json.loads(b)
+          gates=d.get('economic_gates',{})
+          print('status='+str(d.get('status')))
+          print('all_scenarios_pass='+str(gates.get('all_scenarios_pass')))
+          scenarios=d.get('cost_scenarios',[])
+          for s in scenarios:
+              print(f"scenario fee={s.get('fee_bps')} trades={s.get('trades')} netpf={s.get('net_profit_factor')} maxdd={s.get('max_drawdown_pct')} gates={s.get('economic_gates',{}).get('all_gates_met')}")
+          PY
+
+      - name: Build provenance manifest
+        shell: bash
+        env:
+          RUNNER_MODULE: ${{ inputs.runner_module }}
+          OUTPUT_PATH: ${{ inputs.output_path }}
+          DATA_CUTOFF_UTC: ${{ inputs.data_cutoff_utc }}
+          ALLOWED_TIMEFRAMES: ${{ inputs.allowed_timeframes }}
+          COST_SCENARIOS: ${{ inputs.cost_scenarios }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, datetime
+          art=os.environ['OUTPUT_PATH']
+          b=open(art,'rb').read()
+          d=json.loads(b)
+          manifest={
+            "commit_sha": os.environ.get('GITHUB_SHA'),
+            "workflow_run_id": os.environ.get('GITHUB_RUN_ID'),
+            "workflow_run_attempt": os.environ.get('GITHUB_RUN_ATTEMPT'),
+            "runner_module": os.environ['RUNNER_MODULE'],
+            "artifact_path": art,
+            "artifact_sha256": hashlib.sha256(b).hexdigest(),
+            "data_cutoff_utc_input": os.environ['DATA_CUTOFF_UTC'],
+            "pre_hack_data_cutoff_ceiling_utc": os.environ['PRE_HACK_DATA_CUTOFF_UTC'],
+            "allowed_timeframes": [t.strip() for t in os.environ['ALLOWED_TIMEFRAMES'].split(',') if t.strip()],
+            "cost_scenarios_label": os.environ['COST_SCENARIOS'],
+            "evaluation_window": d.get('walk_forward',{}),
+            "status": d.get('status'),
+            "economic_gates": d.get('economic_gates'),
+            "cost_scenarios": d.get('cost_scenarios'),
+            "trade_counts": [{"fee_bps":s.get('fee_bps'),"trades":s.get('trades')} for s in d.get('cost_scenarios',[])],
+            "trading_authorization": "NO-GO",
+            "order_permission": False,
+            "champion": None,
+            "private_api_calls": 0,
+            "real_order_attempts": 0,
+            "ALIX_DRY_RUN": True,
+            "ALIX_ALLOW_LIVE_TRADING": False,
+            "generated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          open('research-run-manifest.json','w',encoding='utf-8').write(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
+          print(json.dumps({k:manifest[k] for k in ['commit_sha','workflow_run_id','artifact_sha256','status','trading_authorization']}, indent=2))
+          PY
+          {
+            echo "## Research run manifest"
+            echo
+            echo "- commit_sha: ${GITHUB_SHA}"
+            echo "- workflow_run_id: ${GITHUB_RUN_ID}"
+            echo "- runner_module: ${RUNNER_MODULE}"
+            echo "- artifact: ${OUTPUT_PATH}"
+            echo "- data_cutoff_utc: ${DATA_CUTOFF_UTC}"
+            echo "- allowed_timeframes: ${ALLOWED_TIMEFRAMES}"
+            echo "- trading_authorization: NO-GO"
+            echo "- Champion=null / order_permission=false / private_api_calls=0 / real_order_attempts=0"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload research artifact + manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-walk-forward-${{ github.run_id }}
+          path: |
+            ${{ inputs.output_path }}
+            research-run-manifest.json
+          if-no-files-found: error
