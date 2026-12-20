@@ -77,16 +77,16 @@ uv=0.14.0
 
 ### آخرین CI اصلی پروژه
 
-اجرای CI اصلی روی Commit پایه `4629c7663ab00c28286af03f50e6fe277a702158`:
+اجرای CI اصلی روی Commit نهایی `448760ac2acf8fb6f05fb6cfe6f4562c62379318`:
 
-- **Run:** [50598773812](https://github.com/angry0tiger-sudo/AliX/actions/runs/50598773812)
-- `quality`: **SUCCESS**
-- `unit-tests-coverage`: **SUCCESS** — Notice عمومی: `TOTAL 6635 534 92%` (معادل محاسبه‌شده: `91.95%`)
-- `postgres-integration`: **SUCCESS**
-- `freqtrade-runtime-smoke`: **SUCCESS**
-- `dependency-audit`: **FAILURE** — Annotation: `Dependency audit (no ignores) — Process completed with exit code 1.`
+- **Run:** [50602476988](https://github.com/angry0tiger-sudo/AliX/actions/runs/50602476988)
+- `quality` (Job `156140337828`): **SUCCESS**
+- `unit-tests-coverage` (Job `156140337578`): **SUCCESS** — Notice عمومی: `TOTAL 6635 534 92%` (معادل محاسبه‌شده: `91.95%`)
+- `postgres-integration` (Job `156140337921`): **SUCCESS**
+- `freqtrade-runtime-smoke` (Job `156140337777`): **SUCCESS**
+- `dependency-audit` (Job `156140337824`): **FAILURE** — Annotation: `Dependency audit (no ignores) — Process completed with exit code 1.`
 
-همین الگو روی Push شاخه آزمایشی نیز تکرار شد: چهار Job موفق و Job `dependency-audit` همچنان قرمز است. نتیجه Workflow آزمایشی جایگزین نتیجه CI اصلی پروژه نمی‌شود.
+نتیجه CI اصلی: **چهار Job موفق و یک Job ناموفق**. Job `dependency-audit` به­علت چهار آسیب­پذیری ثبت­شده برای `orjson==3.13.0` شکست خورده است. نتیجه Workflow آزمایشی جایگزین نتیجه CI اصلی پروژه نمی­شود.
 
 ### خطای Dependency Audit
 
@@ -249,15 +249,15 @@ The package `ccxt` requires `orjson>=3.11.9,<4 ; ...`, but it's not installed
 
 ### Workflow آزمایشی مستقل
 
-- **Run نهایی شواهد کامل:** [50601897137](https://github.com/angry0tiger-sudo/AliX/actions/runs/50601897137)
+- **Run نهایی شواهد کامل:** [50602477003](https://github.com/angry0tiger-sudo/AliX/actions/runs/50602477003) (روی Commit `448760ac2acf8fb6f05fb6cfe6f4562c62379318`)
 - Workflow فقط روی شاخه `research/orjson-architecture-spike` فعال است و `research-walk-forward.yml` را اجرا نمی‌کند.
 
 | Job | شناسه | نتیجه | شواهد کلیدی |
 |---|---|---|---|
-| `scope-guard` | `156138548228` | SUCCESS | عدم تغییر فایل‌های ممنوع، عدم تغییر `requirements.txt`/`requirements.lock`، عدم تغییر SHA شاخه‌های محافظت‌شده |
-| `baseline-evidence` | `156138607031` | SUCCESS | `orjson=3.13.0` با 4 آسیب‌پذیری؛ نسخه‌های قابل دسترس `orjson=3.13.0`, `freqtrade=2026.11`, `ccxt=4.5.98` |
-| `option-b-pip-resolver` | `156138607098` | SUCCESS | Resolver پیپ همچنان `orjson==3.13.0` را با `freqtrade==2026.7` و `ccxt==4.5.89` انتخاب کرد |
-| `option-c-uv-poc` | `156138607006` | FAILURE (Fail-Closed) | Lock بدون `orjson`، محیط بدون Distribution `orjson`، Import/API موفق، Audit محیط نصب‌شده بدون یافته؛ اما `pip-audit -r` و `uv pip check` شکست خوردند |
+| `scope-guard` | `156140337864` | SUCCESS | عدم تغییر فایل‌های ممنوع، عدم تغییر `requirements.txt`/`requirements.lock`، عدم تغییر SHA شاخه‌های محافظت‌شده |
+| `baseline-evidence` | `156140392489` | SUCCESS | `orjson=3.13.0` با 4 آسیب‌پذیری؛ نسخه‌های قابل دسترس `orjson=3.13.0`, `freqtrade=2026.11`, `ccxt=4.5.98` |
+| `option-b-pip-resolver` | `156140392546` | SUCCESS | Resolver پیپ همچنان `orjson==3.13.0` را با `freqtrade==2026.7` و `ccxt==4.5.89` انتخاب کرد |
+| `option-c-uv-poc` | `156140392543` | FAILURE (Fail-Closed) | Lock بدون `orjson`، محیط بدون Distribution `orjson`، Import/API موفق، Audit محیط نصب‌شده بدون یافته؛ اما `pip-audit -r` و `uv pip check` شکست خوردند |
 
 Noticeهای کلیدی Job گزینه C:
 
@@ -275,16 +275,19 @@ installed environment audit: dependency_count=85 findings=0
 uv.lock sha256=6ffbe63cd6e6359c7e3b60195747935ba963c63d286cf00918b01147348a76c3 deterministic=true
 ```
 
+خلاصه صریح نتایج Workflow آزمایشی: **سه Job موفق و Job `option-c-uv-poc` ناموفق (Fail-Closed)**. گزینه C از نظر Import و APIهای آزمایش­شده موفق بوده است (`imports_and_apis_ok=True`)،اما `uv pip check` دو ناسازگاری Metadata را گزارش کرده است (Freqtrade و CCXT هر دو نیازمندی `orjson` را دارند در حالی که نصب نیست). `pip-audit -r` روی requirements export­شده همچنان چهار آسیب­پذیری `orjson==3.13.0` را گزارش کرده است. Audit محیط نصب­شده صفر یافته داشته (`findings=0`)،اما این نتیجه جایگزین Audit استاندارد وابستگی­ها نمی­شود و نباید به­عنوان اثبات امنیت تلقی گردد. تصمیم نهایی هر سه گزینه A، B و C همچنان **NO-GO** است.
+
 Artifactهای قابل بررسی در Run آزمایشی:
 
 - `orjson-spike-baseline-evidence`
 - `orjson-spike-option-b-evidence`
 - `orjson-spike-option-c-evidence` (شامل `uv.lock`، خروجی `pip-audit`، `uv pip list/freeze`، `uv tree`، `environment-verification.json`، `uv-pip-check.txt` و سایر فایل‌های شواهد)
 
-### CI اصلی پروژه روی Commit پایه
+### CI اصلی پروژه روی Commit نهایی `448760ac2acf8fb6f05fb6cfe6f4562c62379318`
 
-- **Run:** [50598773812](https://github.com/angry0tiger-sudo/AliX/actions/runs/50598773812)
-- چهار Job موفق، Job `dependency-audit` ناموفق.
+- **Run:** [50602476988](https://github.com/angry0tiger-sudo/AliX/actions/runs/50602476988)
+- **چهار Job موفق و یک Job ناموفق:** `quality` (`156140337828`)، `unit-tests-coverage` (`156140337578`)، `postgres-integration` (`156140337921`) و `freqtrade-runtime-smoke` (`156140337777`) موفق؛ `dependency-audit` (`156140337824`) ناموفق.
+- Job `dependency-audit` به­علت چهار آسیب­پذیری `orjson==3.13.0` شکست خورده است.
 - همین وضعیت روی Push شاخه آزمایشی نیز برقرار است؛ این Workflow جایگزین CI اصلی نیست.
 
 ---
