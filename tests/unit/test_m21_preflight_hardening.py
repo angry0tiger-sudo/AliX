@@ -1444,6 +1444,8 @@ def test_manifest_runner_failure_with_stale_report_preserves_null_hashes(
         validated_path="reports/stale.json",
     )
     assert manifest["status"] == "NOT_EXECUTED"
+    assert manifest["requested_output_path"] == "reports/stale.json"
+    assert manifest["artifact_path"] is None
     assert manifest["artifact_sha256"] is None
     assert manifest["dataset_sha256"] is None
     assert (
@@ -1493,6 +1495,10 @@ def test_manifest_compliance_failure_with_existing_report_does_not_ingest(
         validated_path="",
     )
     assert manifest["status"] == "NOT_EXECUTED"
+    assert (
+        manifest["requested_output_path"]
+        == "reports/m20_cs_global_risk_walk_forward.json"
+    )
     assert manifest["artifact_path"] is None
     assert manifest["artifact_sha256"] is None
     assert manifest["dataset_sha256"] is None
@@ -1500,6 +1506,22 @@ def test_manifest_compliance_failure_with_existing_report_does_not_ingest(
     assert manifest["trade_counts"] is None
     assert manifest["economic_gates"] is None
     assert manifest["observed_source"] is None
+    despite_validated_path = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="failure",
+        runner_outcome="success",
+        requested_path="reports/m20_cs_global_risk_walk_forward.json",
+        validated_path="reports/m20_cs_global_risk_walk_forward.json",
+    )
+    assert despite_validated_path["status"] == "NOT_EXECUTED"
+    assert despite_validated_path["artifact_path"] is None
+    assert despite_validated_path["artifact_sha256"] is None
+    assert despite_validated_path["dataset_sha256"] is None
+    assert despite_validated_path["evaluation_window"] is None
+    assert despite_validated_path["trade_counts"] is None
+    assert despite_validated_path["economic_gates"] is None
+    assert despite_validated_path["observed_source"] is None
 
 
 def test_manifest_ingests_only_validated_new_artifact_on_runner_success(
@@ -1530,6 +1552,7 @@ def test_manifest_ingests_only_validated_new_artifact_on_runner_success(
         validated_path="reports/fresh.json",
     )
     expected_sha = hashlib.sha256(fresh.read_bytes()).hexdigest()
+    assert manifest["requested_output_path"] == "reports/fresh.json"
     assert manifest["artifact_path"] == "reports/fresh.json"
     assert manifest["artifact_sha256"] == expected_sha
     assert manifest["dataset_sha256"] is None
@@ -1560,7 +1583,12 @@ def test_manifest_requires_runner_success_and_matching_validated_path(
         requested_path="reports/requested.json",
         validated_path="reports/other.json",
     )
+    assert mismatch["artifact_path"] is None
     assert mismatch["artifact_sha256"] is None
+    assert mismatch["dataset_sha256"] is None
+    assert mismatch["evaluation_window"] is None
+    assert mismatch["trade_counts"] is None
+    assert mismatch["economic_gates"] is None
     assert mismatch["status"] == "NOT_EXECUTED"
     no_compliance = _run_manifest_step(
         tmp_path,
@@ -1573,6 +1601,10 @@ def test_manifest_requires_runner_success_and_matching_validated_path(
     assert no_compliance["artifact_sha256"] is None
     assert no_compliance["status"] == "NOT_EXECUTED"
     assert no_compliance["artifact_path"] is None
+    assert no_compliance["dataset_sha256"] is None
+    assert no_compliance["evaluation_window"] is None
+    assert no_compliance["trade_counts"] is None
+    assert no_compliance["economic_gates"] is None
     outside = tmp_path / "outside.json"
     outside.write_text(json.dumps(payload), encoding="utf-8")
     invalid_path = _run_manifest_step(
@@ -1585,4 +1617,65 @@ def test_manifest_requires_runner_success_and_matching_validated_path(
     )
     assert invalid_path["artifact_sha256"] is None
     assert invalid_path["artifact_path"] is None
+    assert invalid_path["dataset_sha256"] is None
+    assert invalid_path["evaluation_window"] is None
+    assert invalid_path["trade_counts"] is None
+    assert invalid_path["economic_gates"] is None
     assert invalid_path["status"] == "NOT_EXECUTED"
+
+
+def test_manifest_runner_success_without_artifact_file_is_not_ingested(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="reports/missing.json",
+        validated_path="reports/missing.json",
+    )
+    assert manifest["status"] == "NOT_EXECUTED"
+    assert manifest["requested_output_path"] == "reports/missing.json"
+    assert manifest["artifact_path"] is None
+    assert manifest["artifact_sha256"] is None
+    assert manifest["dataset_sha256"] is None
+    assert manifest["evaluation_window"] is None
+    assert manifest["trade_counts"] is None
+    assert manifest["economic_gates"] is None
+    assert manifest["observed_source"] is None
+
+
+def test_manifest_rejects_symlink_artifact(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    real = reports / "real.json"
+    real.write_text(
+        json.dumps({"status": "SYNTHETIC_COMPLETED"}),
+        encoding="utf-8",
+    )
+    link = reports / "link.json"
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("symlinks are not supported on this platform")
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="reports/link.json",
+        validated_path="reports/link.json",
+    )
+    assert manifest["artifact_path"] is None
+    assert manifest["artifact_sha256"] is None
+    assert manifest["status"] == "NOT_EXECUTED"
+    assert manifest["evaluation_window"] is None
+    assert manifest["trade_counts"] is None
+    assert manifest["economic_gates"] is None

@@ -211,28 +211,53 @@ jobs:
           validated_path=os.environ.get('VALIDATED_OUTPUT_PATH','')
           compliance_ok=os.environ.get('COMPLIANCE_OUTCOME') == 'success'
           runner_ok=os.environ.get('RUNNER_OUTCOME') == 'success'
-          target=Path(validated_path) if validated_path else None
-          root=Path('reports')
-          path_ok=(
-              target is not None
-              and validated_path.startswith('reports/')
-              and '..' not in target.parts
-              and not root.is_symlink()
-              and not target.is_symlink()
-              and target.resolve().is_relative_to(root.resolve())
-          )
+          def validated_target(raw_path):
+              if (
+                  not raw_path
+                  or raw_path.startswith('/')
+                  or '\\' in raw_path
+                  or any(ch in raw_path for ch in '\x00\r\n')
+              ):
+                  return None
+              parts = raw_path.split('/')
+              if (
+                  len(parts) < 2
+                  or parts[0] != 'reports'
+                  or any(p in {'', '.', '..'} or ':' in p for p in parts)
+              ):
+                  return None
+              root = Path('reports')
+              if root.is_symlink() or (root.exists() and not root.is_dir()):
+                  return None
+              root_resolved = root.resolve()
+              cur = root
+              for part in parts[1:-1]:
+                  cur = cur / part
+                  if cur.is_symlink() or (cur.exists() and not cur.is_dir()):
+                      return None
+              target = root.joinpath(*parts[1:])
+              if target.is_symlink():
+                  return None
+              try:
+                  target.resolve().relative_to(root_resolved)
+              except (OSError, ValueError):
+                  return None
+              return target
+          target=validated_target(validated_path)
+          artifact_path=None
           artifact_sha256=None
           payload=None
           if (
               compliance_ok
               and runner_ok
               and requested_path == validated_path
-              and path_ok
               and target is not None
               and target.is_file()
+              and not target.is_symlink()
           ):
               raw=target.read_bytes()
               artifact_sha256=hashlib.sha256(raw).hexdigest()
+              artifact_path=validated_path
               try:
                   loaded=json.loads(raw)
               except (ValueError, UnicodeDecodeError):
@@ -249,7 +274,7 @@ jobs:
             "workflow_run_attempt": os.environ.get('GITHUB_RUN_ATTEMPT'),
             "runner_module": os.environ.get('RUNNER_MODULE'),
             "requested_output_path": requested_path,
-            "artifact_path": validated_path if compliance_ok and validated_path and path_ok else None,
+            "artifact_path": artifact_path,
             "artifact_sha256": artifact_sha256,
             "data_cutoff_utc": os.environ.get('DATA_CUTOFF_UTC'),
             "pre_hack_cutoff_utc": os.environ.get('PRE_HACK_DATA_CUTOFF_UTC'),
