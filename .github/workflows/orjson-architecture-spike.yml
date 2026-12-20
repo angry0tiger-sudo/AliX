@@ -218,24 +218,58 @@ jobs:
       - name: Audit exported locked requirements with pip-audit (no ignores)
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          set +e
           pip-audit -r evidence/spike-requirements.txt --format json \
-            > evidence/spike-export-pip-audit.json
-          python experiments/orjson-architecture-spike/summarize_audit.py clean \
-            evidence/spike-export-pip-audit.json \
-            evidence/spike-export-audit-summary.json
+            > evidence/spike-export-pip-audit.json \
+            2> evidence/spike-export-pip-audit.stderr
+          code=$?
+          set -e
+          echo "$code" > evidence/spike-export-pip-audit-exit-code.txt
+          if [ -s evidence/spike-export-pip-audit.json ]; then
+            python experiments/orjson-architecture-spike/summarize_audit.py inspect \
+              evidence/spike-export-pip-audit.json \
+              evidence/spike-export-audit-summary.json
+          else
+            echo "::notice title=ORJSON Spike Export Audit::pip-audit produced no JSON output; exit=$code"
+          fi
+          if [ -s evidence/spike-export-pip-audit.stderr ]; then
+            tail -c 800 evidence/spike-export-pip-audit.stderr \
+              | tr '\n' ' ' | tee evidence/spike-export-pip-audit-stderr-tail.txt
+            if [ "$code" -ne 0 ]; then
+              msg="$(tail -c 500 evidence/spike-export-pip-audit.stderr | tr '\n' ' ')"
+              echo "::notice title=ORJSON Spike Export Audit Stderr::$msg"
+            fi
+          fi
       - name: Audit actual installed environment with pip-audit (no ignores)
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           venv_py="experiments/orjson-architecture-spike/.venv/bin/python"
           site_packages="$("$venv_py" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
           echo "$site_packages" > evidence/site-packages-path.txt
+          set +e
           pip-audit --path "$site_packages" --format json \
-            > evidence/spike-installed-pip-audit.json
-          python experiments/orjson-architecture-spike/summarize_audit.py clean \
-            evidence/spike-installed-pip-audit.json \
-            evidence/spike-installed-audit-summary.json
+            > evidence/spike-installed-pip-audit.json \
+            2> evidence/spike-installed-pip-audit.stderr
+          code=$?
+          set -e
+          echo "$code" > evidence/spike-installed-pip-audit-exit-code.txt
+          if [ -s evidence/spike-installed-pip-audit.json ]; then
+            python experiments/orjson-architecture-spike/summarize_audit.py inspect \
+              evidence/spike-installed-pip-audit.json \
+              evidence/spike-installed-audit-summary.json
+          else
+            echo "::notice title=ORJSON Spike Installed Audit::pip-audit produced no JSON output; exit=$code"
+          fi
+          if [ -s evidence/spike-installed-pip-audit.stderr ]; then
+            tail -c 800 evidence/spike-installed-pip-audit.stderr \
+              | tr '\n' ' ' | tee evidence/spike-installed-pip-audit-stderr-tail.txt
+            if [ "$code" -ne 0 ]; then
+              msg="$(tail -c 500 evidence/spike-installed-pip-audit.stderr | tr '\n' ' ')"
+              echo "::notice title=ORJSON Spike Installed Audit Stderr::$msg"
+            fi
+          fi
       - name: Record installed packages
         shell: bash
         run: |
@@ -291,16 +325,54 @@ jobs:
               f"uv_pip_check_exit={meta_code}"
           )
           PY
-      - name: Fail-closed acceptance gate for dependency metadata consistency
+      - name: Fail-closed acceptance gate for Option C
         shell: bash
         run: |
           set -euo pipefail
-          code="$(cat evidence/uv-pip-check-exit-code.txt)"
-          if [ "$code" -ne 0 ]; then
-            echo "::error title=Option C dependency metadata unsatisfied::uv pip check failed with exit code $code; excluded orjson leaves Freqtrade/CCXT metadata requirements unsatisfied"
+          failures=0
+          check_code() {
+            local label="$1"
+            local file="$2"
+            local code
+            code="$(cat "$file" 2>/dev/null || echo missing)"
+            if [ "$code" != "0" ]; then
+              echo "::error title=Option C gate failed::$label exit=$code"
+              failures=1
+            fi
+          }
+          check_code "exported requirements pip-audit" evidence/spike-export-pip-audit-exit-code.txt
+          check_code "installed environment pip-audit" evidence/spike-installed-pip-audit-exit-code.txt
+          check_code "dependency metadata consistency (uv pip check)" evidence/uv-pip-check-exit-code.txt
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          evidence = Path("evidence")
+          failed = False
+          for filename in (
+              "lock-check.json",
+              "spike-export-audit-summary.json",
+              "spike-installed-audit-summary.json",
+              "environment-verification.json",
+          ):
+              path = evidence / filename
+              if not path.is_file():
+                  print(f"::error title=Option C gate failed::missing evidence {filename}")
+                  failed = True
+                  continue
+              data = json.loads(path.read_text(encoding="utf-8"))
+              if not data.get("ok"):
+                  print(
+                      "::error title=Option C gate failed::"
+                      f"{filename} ok=false error={data.get('error')}"
+                  )
+                  failed = True
+          raise SystemExit(1 if failed else 0)
+          PY
+          if [ "$failures" -ne 0 ]; then
             exit 1
           fi
-          echo "Option C dependency metadata check passed."
+          echo "Option C acceptance gate passed."
       - name: Upload Option C evidence
         if: always()
         uses: actions/upload-artifact@v4
