@@ -76,6 +76,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate compliance inputs (fail-closed)
+        id: compliance
         shell: bash
         env:
           DATA_CUTOFF_UTC: ${{ inputs.data_cutoff_utc }}
@@ -89,6 +90,7 @@ jobs:
           python - <<'PY'
           import os
           from datetime import datetime
+          from pathlib import Path
           cutoff = datetime.fromisoformat(os.environ['DATA_CUTOFF_UTC'].replace('Z','+00:00'))
           ceiling = datetime.fromisoformat(os.environ['PRE_HACK_DATA_CUTOFF_UTC'].replace('Z','+00:00'))
           if cutoff.tzinfo is None or ceiling.tzinfo is None:
@@ -107,9 +109,43 @@ jobs:
           slip = float(os.environ['SLIPPAGE_BPS'])
           if (fee, slip) not in {(50.0, 10.0), (90.0, 10.0)}:
               raise SystemExit('cost scenario not pre-registered')
-          out=os.environ.get('OUTPUT_PATH','')
-          if not out.startswith('reports/') or '..' in out.split('/') or out.startswith('/'):
-              raise SystemExit('output_path must stay under reports/ (no traversal/absolute)')
+          out_raw = os.environ.get('OUTPUT_PATH', '')
+          raw = out_raw.replace('\\', '/')
+          parts = raw.split('/')
+          if (
+              not raw
+              or raw.startswith('/')
+              or raw != out_raw
+              or '\x00' in raw
+              or any(p in {'', '.', '..'} for p in parts)
+              or any(':' in p for p in parts)
+              or len(parts) < 2
+              or parts[0] != 'reports'
+          ):
+              raise SystemExit(
+                  'output_path must stay under reports/ (no traversal/absolute/empty)'
+              )
+          root = Path('reports')
+          if root.is_symlink():
+              raise SystemExit('output_path symlink escape')
+          if root.exists() and not root.is_dir():
+              raise SystemExit('output_path not allowed')
+          root_resolved = root.resolve()
+          cur = root
+          for part in parts[1:-1]:
+              cur = cur / part
+              if cur.is_symlink():
+                  raise SystemExit('output_path symlink escape')
+              if cur.exists() and not cur.is_dir():
+                  raise SystemExit('output_path not allowed')
+          target = root.joinpath(*parts[1:])
+          if target.is_symlink():
+              raise SystemExit('output_path symlink escape')
+          try:
+              target.resolve().relative_to(root_resolved)
+          except (OSError, ValueError):
+              raise SystemExit('output_path symlink escape') from None
+          out = target.as_posix()
           print('compliance_ok', cutoff.isoformat(), tf, allowed[tf], mod, fee, slip, out)
           PY
 
@@ -149,6 +185,7 @@ jobs:
         if: always()
         shell: bash
         env:
+          COMPLIANCE_OUTCOME: ${{ steps.compliance.outcome }}
           RUNNER_MODULE: ${{ inputs.runner_module }}
           OUTPUT_PATH: ${{ inputs.output_path }}
           DATA_CUTOFF_UTC: ${{ inputs.data_cutoff_utc }}
@@ -161,15 +198,15 @@ jobs:
           art=os.environ['OUTPUT_PATH']
           artifact_sha256=None
           payload=None
-          dataset_sha256=None
-          if os.path.exists(art):
+          if os.environ.get('COMPLIANCE_OUTCOME') == 'success' and os.path.exists(art):
               b=open(art,'rb').read()
               artifact_sha256=hashlib.sha256(b).hexdigest()
               try:
-                  payload=json.loads(b)
-                  dataset_sha256=(payload or {}).get('dataset_sha256')
+                  loaded=json.loads(b)
               except Exception:
-                  payload=None
+                  loaded=None
+              if isinstance(loaded, dict):
+                  payload=loaded
           manifest={
             "commit_sha": os.environ.get('GITHUB_SHA'),
             "workflow_run_id": os.environ.get('GITHUB_RUN_ID'),
@@ -181,7 +218,8 @@ jobs:
             "pre_hack_cutoff_utc": os.environ['PRE_HACK_DATA_CUTOFF_UTC'],
             "intraday_timeframe": os.environ['INTRADAY_TIMEFRAME'],
             "source": "public_nobitex_ohlcv",
-            "dataset_sha256": dataset_sha256,
+            "dataset_sha256": None,
+            "dataset_sha256_evidence": "INSUFFICIENT_EVIDENCE_NO_COMPLIANT_DATASET_CAPTURE",
             "fee_bps": float(os.environ['FEE_BPS']),
             "slippage_bps": float(os.environ['SLIPPAGE_BPS']),
             "evaluation_window": (payload or {}).get('walk_forward'),

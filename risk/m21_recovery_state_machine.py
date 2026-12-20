@@ -6,6 +6,7 @@ No I/O, no exchange access, no orders, no walk-forward.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 
@@ -71,22 +72,51 @@ def enter_pause(snapshot: M21Snapshot, cfg: M21Config) -> M21Snapshot:
     )
 
 
-def can_start_recovery_probe(snapshot: M21Snapshot, *, dual_regime_up: bool) -> bool:
+def _has_valid_pause_refs(snapshot: M21Snapshot) -> bool:
+    return (
+        snapshot.pause_anchor_equity is not None
+        and snapshot.campaign_peak_at_pause is not None
+        and snapshot.pause_anchor_equity > 0
+        and snapshot.campaign_peak_at_pause > 0
+    )
+
+
+def can_start_recovery_probe(
+    snapshot: M21Snapshot,
+    *,
+    dual_regime_up: bool,
+    btc_close_above_sma200: bool,
+    has_active_position: bool = False,
+) -> bool:
     return (
         snapshot.state == M21State.RISK_OFF_PAUSED
         and snapshot.cooldown_days_remaining <= 0
         and dual_regime_up
+        and btc_close_above_sma200
+        and not has_active_position
         and not snapshot.probe_open
-        and snapshot.pause_anchor_equity is not None
-        and snapshot.campaign_peak_at_pause is not None
+        and _has_valid_pause_refs(snapshot)
     )
 
 
-def start_recovery_probe(snapshot: M21Snapshot) -> M21Snapshot:
-    if snapshot.state != M21State.RISK_OFF_PAUSED:
-        raise ValueError("probe_requires_paused_state")
-    if snapshot.pause_anchor_equity is None or snapshot.campaign_peak_at_pause is None:
-        raise ValueError("probe_requires_pause_references")
+def start_recovery_probe(
+    snapshot: M21Snapshot,
+    *,
+    dual_regime_up: bool = False,
+    btc_close_above_sma200: bool = False,
+    has_active_position: bool = False,
+) -> M21Snapshot:
+    if not can_start_recovery_probe(
+        snapshot,
+        dual_regime_up=dual_regime_up,
+        btc_close_above_sma200=btc_close_above_sma200,
+        has_active_position=has_active_position,
+    ):
+        if snapshot.state != M21State.RISK_OFF_PAUSED:
+            raise ValueError("probe_requires_paused_state")
+        if not _has_valid_pause_refs(snapshot):
+            raise ValueError("probe_requires_pause_references")
+        raise ValueError("probe_start_conditions_not_met")
     return M21Snapshot(
         all_time_peak_equity=snapshot.all_time_peak_equity,
         campaign_peak_equity=snapshot.campaign_peak_equity,
@@ -100,8 +130,19 @@ def start_recovery_probe(snapshot: M21Snapshot) -> M21Snapshot:
     )
 
 
-def recovery_succeeded(snapshot: M21Snapshot, cfg: M21Config) -> bool:
+def recovery_succeeded(
+    snapshot: M21Snapshot,
+    cfg: M21Config,
+    *,
+    dual_regime_up_on_confirmation: bool = False,
+) -> bool:
+    if snapshot.state != M21State.RECOVERY_PROBE or not snapshot.probe_open:
+        return False
+    if not dual_regime_up_on_confirmation:
+        return False
     if snapshot.campaign_peak_at_pause is None:
+        return False
+    if snapshot.campaign_peak_at_pause <= 0:
         return False
     return snapshot.equity >= recovery_target(snapshot.campaign_peak_at_pause, cfg)
 
@@ -115,14 +156,24 @@ def probe_failed(
 ) -> bool:
     if snapshot.pause_anchor_equity is None:
         return False
-    fail_level = snapshot.pause_anchor_equity * (
-        1.0 - cfg.probe_fail_drawdown_from_pause_anchor_pct
-    )
+    fail_fraction = 1.0 - cfg.probe_fail_drawdown_from_pause_anchor_pct
+    fail_level = snapshot.pause_anchor_equity * fail_fraction
     return stop_hit or regime_down or snapshot.equity <= fail_level
 
 
-def complete_recovery_success(snapshot: M21Snapshot, cfg: M21Config) -> M21Snapshot:
-    if not recovery_succeeded(snapshot, cfg):
+def complete_recovery_success(
+    snapshot: M21Snapshot,
+    cfg: M21Config,
+    *,
+    dual_regime_up_on_confirmation: bool = False,
+) -> M21Snapshot:
+    if snapshot.state != M21State.RECOVERY_PROBE or not snapshot.probe_open:
+        raise ValueError("recovery_requires_active_probe")
+    if not recovery_succeeded(
+        snapshot,
+        cfg,
+        dual_regime_up_on_confirmation=dual_regime_up_on_confirmation,
+    ):
         raise ValueError("recovery_target_not_met")
     return M21Snapshot(
         all_time_peak_equity=max(snapshot.all_time_peak_equity, snapshot.equity),
@@ -132,17 +183,19 @@ def complete_recovery_success(snapshot: M21Snapshot, cfg: M21Config) -> M21Snaps
         equity=snapshot.equity,
         state=M21State.NORMAL,
         cooldown_days_remaining=0,
-        failed_probe_count=snapshot.failed_probe_count,  # monotonic: never reset
+        failed_probe_count=snapshot.failed_probe_count,  # monotonic
         probe_open=False,
     )
 
 
 def fail_recovery_probe(snapshot: M21Snapshot, cfg: M21Config) -> M21Snapshot:
+    if snapshot.state != M21State.RECOVERY_PROBE or not snapshot.probe_open:
+        raise ValueError("probe_failure_requires_active_probe")
     failed = snapshot.failed_probe_count + 1
     halted = failed >= cfg.max_failed_probes
     return M21Snapshot(
         all_time_peak_equity=max(snapshot.all_time_peak_equity, snapshot.equity),
-        campaign_peak_equity=snapshot.campaign_peak_equity,  # no reset on failure/regime down
+        campaign_peak_equity=snapshot.campaign_peak_equity,
         campaign_peak_at_pause=snapshot.campaign_peak_at_pause,
         pause_anchor_equity=snapshot.pause_anchor_equity,
         equity=snapshot.equity,
@@ -153,7 +206,12 @@ def fail_recovery_probe(snapshot: M21Snapshot, cfg: M21Config) -> M21Snapshot:
     )
 
 
-def stop_fill_price(*, stop_price: float, bar_open: float, bar_low: float) -> float | None:
+def stop_fill_price(
+    *,
+    stop_price: float,
+    bar_open: float,
+    bar_low: float,
+) -> float | None:
     """Return fill price when intraday stop triggers, else None.
 
     No-lookahead rule: uses only this bar's open/low and known stop_price.
@@ -183,27 +241,89 @@ class StopDecision:
     bar_index: int | None
 
 
-def evaluate_intraday_stop(*, stop_price: float, bars: list[IntradayBar]) -> StopDecision:
-    '''Evaluate stop using intraday bars in timestamp order only (no lookahead).'''
+def evaluate_intraday_stop(
+    *,
+    stop_price: float,
+    bars: list[IntradayBar],
+) -> StopDecision:
+    """Evaluate stop using intraday bars in timestamp order only (no lookahead)."""
     last_ts: int | None = None
     for idx, bar in enumerate(bars):
         if last_ts is not None and bar.ts_utc_minute <= last_ts:
             raise ValueError("intraday_bars_not_monotonic")
         last_ts = bar.ts_utc_minute
-        fill = stop_fill_price(stop_price=stop_price, bar_open=bar.open, bar_low=bar.low)
+        fill = stop_fill_price(
+            stop_price=stop_price,
+            bar_open=bar.open,
+            bar_low=bar.low,
+        )
         if fill is not None:
             return StopDecision(triggered=True, fill_price=fill, bar_index=idx)
     return StopDecision(triggered=False, fill_price=None, bar_index=None)
 
 
-def resolve_stop_vs_regime_down(*, stop_triggered: bool, regime_down_at_close: bool) -> dict[str, bool]:
-    '''Tie-break: intraday stop executes first; regime-down applies to remaining exposure at close.
+def resolve_stop_vs_regime_down(
+    *,
+    stop_triggered: bool,
+    regime_down_at_close: bool,
+    remaining_exposure_fraction: float | None = None,
+) -> dict[str, bool | float]:
+    """Tie-break: stop first; regime-down flattens remaining exposure at close.
 
+    remaining_exposure_fraction is the exposure still open after intraday stop
+    processing. When omitted it defaults to 0.0 after a stop and 1.0 otherwise.
     Same-day re-entry is forbidden after a stop.
-    '''
+    """
+    if remaining_exposure_fraction is None:
+        remaining_after_stop = 0.0 if stop_triggered else 1.0
+    else:
+        if not (0.0 <= remaining_exposure_fraction <= 1.0):
+            raise ValueError("invalid_remaining_exposure_fraction")
+        remaining_after_stop = remaining_exposure_fraction
+    flatten_remaining = regime_down_at_close and remaining_after_stop > 0.0
     return {
         "stop_executed_intraday": stop_triggered,
-        "flatten_remaining_at_close": regime_down_at_close and not stop_triggered,
+        "remaining_exposure_after_stop": remaining_after_stop,
+        "flatten_remaining_at_close": flatten_remaining,
         "regime_down_evaluated_at_close": regime_down_at_close,
         "same_day_reentry_allowed": not stop_triggered,
     }
+
+
+def _validate_exit_cost_inputs(
+    *,
+    fill_price: float,
+    fee_bps: float,
+    slippage_bps: float,
+    side: str,
+) -> None:
+    if not math.isfinite(fill_price) or fill_price <= 0:
+        raise ValueError("invalid_fill_price")
+    for value in (fee_bps, slippage_bps):
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("invalid_cost_bps")
+    if side not in {"buy", "sell"}:
+        raise ValueError("invalid_side")
+
+
+def apply_exit_costs(
+    *,
+    fill_price: float,
+    fee_bps: float,
+    slippage_bps: float,
+    side: str = "sell",
+) -> float:
+    """Apply slippage then fee after fill determination (no lookahead)."""
+    _validate_exit_cost_inputs(
+        fill_price=fill_price,
+        fee_bps=fee_bps,
+        slippage_bps=slippage_bps,
+        side=side,
+    )
+    slip = slippage_bps / 10000.0
+    fee = fee_bps / 10000.0
+    if side == "sell":
+        slipped = fill_price * (1.0 - slip)
+        return slipped * (1.0 - fee)
+    slipped = fill_price * (1.0 + slip)
+    return slipped * (1.0 + fee)
