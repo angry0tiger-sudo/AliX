@@ -256,14 +256,14 @@ jobs:
               and not target.is_symlink()
           ):
               raw=target.read_bytes()
-              artifact_sha256=hashlib.sha256(raw).hexdigest()
-              artifact_path=validated_path
               try:
                   loaded=json.loads(raw)
               except (ValueError, UnicodeDecodeError):
                   loaded=None
               if isinstance(loaded, dict):
                   payload=loaded
+                  artifact_sha256=hashlib.sha256(raw).hexdigest()
+                  artifact_path=validated_path
           def field(name, default=None):
               if payload is None:
                   return default

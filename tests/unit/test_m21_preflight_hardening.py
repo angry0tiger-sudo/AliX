@@ -1389,6 +1389,17 @@ def _run_manifest_step(
     return cast(dict[str, Any], data)
 
 
+def _assert_manifest_not_executed(manifest: dict[str, Any]) -> None:
+    assert manifest["status"] == "NOT_EXECUTED"
+    assert manifest["artifact_path"] is None
+    assert manifest["artifact_sha256"] is None
+    assert manifest["dataset_sha256"] is None
+    assert manifest["evaluation_window"] is None
+    assert manifest["trade_counts"] is None
+    assert manifest["economic_gates"] is None
+    assert manifest["observed_source"] is None
+
+
 def test_workflow_rejects_existing_report_as_output_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1414,6 +1425,57 @@ def test_workflow_rejects_existing_report_as_output_path(
     )
     written = github_output.read_text(encoding="utf-8")
     assert "output_path=reports/m21_recovery_walk_forward.json" in written
+
+
+def test_manifest_end_to_end_compliance_runner_manifest_flow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested_path = "reports/m21_recovery_walk_forward.json"
+    github_output = tmp_path / "github-output.txt"
+    _run_compliance_step(
+        tmp_path,
+        monkeypatch,
+        output_path=requested_path,
+        github_output=github_output,
+    )
+    validated_path = ""
+    for line in github_output.read_text(encoding="utf-8").splitlines():
+        if line.startswith("output_path="):
+            validated_path = line.split("=", 1)[1]
+            break
+    assert validated_path == requested_path
+    target = tmp_path / validated_path
+    assert not target.exists()
+    payload = {
+        "status": "SYNTHETIC_COMPLETED",
+        "walk_forward": {"start": "2025-01-01", "end": "2025-06-17"},
+        "trade_counts": {"trades": 3},
+        "economic_gates": {"status": "NOT_EVALUATED"},
+        "dataset_sha256": "f" * 64,
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload), encoding="utf-8")
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path=requested_path,
+        validated_path=validated_path,
+    )
+    expected_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+    assert manifest["requested_output_path"] == requested_path
+    assert manifest["artifact_path"] == validated_path
+    assert manifest["artifact_sha256"] == expected_sha
+    assert manifest["dataset_sha256"] is None
+    assert manifest["observed_source"] is None
+    assert manifest["status"] == "SYNTHETIC_COMPLETED"
+    assert manifest["evaluation_window"] == payload["walk_forward"]
+    assert manifest["trade_counts"] == payload["trade_counts"]
+    assert manifest["economic_gates"] == payload["economic_gates"]
+    assert manifest["compliance_outcome"] == "success"
+    assert manifest["runner_outcome"] == "success"
 
 
 def test_manifest_runner_failure_with_stale_report_preserves_null_hashes(
@@ -1564,6 +1626,83 @@ def test_manifest_ingests_only_validated_new_artifact_on_runner_success(
     assert manifest["economic_gates"] == {"status": "NOT_EVALUATED"}
     assert manifest["compliance_outcome"] == "success"
     assert manifest["runner_outcome"] == "success"
+
+
+def test_manifest_invalid_json_is_not_ingested(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    artifact = reports / "invalid.json"
+    artifact.write_text(
+        '{"status": "SYNTHETIC_COMPLETED"',
+        encoding="utf-8",
+    )
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="reports/invalid.json",
+        validated_path="reports/invalid.json",
+    )
+    _assert_manifest_not_executed(manifest)
+    assert manifest["requested_output_path"] == "reports/invalid.json"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        ["SYNTHETIC_COMPLETED"],
+        "SYNTHETIC_COMPLETED",
+        42,
+        None,
+        True,
+    ],
+)
+def test_manifest_non_object_json_is_not_ingested(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: object,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    artifact = reports / "non_object.json"
+    artifact.write_text(json.dumps(payload), encoding="utf-8")
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="reports/non_object.json",
+        validated_path="reports/non_object.json",
+    )
+    _assert_manifest_not_executed(manifest)
+    assert manifest["requested_output_path"] == "reports/non_object.json"
+
+
+def test_manifest_rejects_path_traversal_under_reports(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    outside = tmp_path / "outside.json"
+    outside.write_text(
+        json.dumps({"status": "SYNTHETIC_COMPLETED"}),
+        encoding="utf-8",
+    )
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="reports/../outside.json",
+        validated_path="reports/../outside.json",
+    )
+    _assert_manifest_not_executed(manifest)
+    assert manifest["requested_output_path"] == "reports/../outside.json"
 
 
 def test_manifest_requires_runner_success_and_matching_validated_path(
