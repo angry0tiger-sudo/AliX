@@ -57,8 +57,16 @@ def should_pause(equity: float, campaign_peak_equity: float, cfg: M21Config) -> 
     return drawdown_from_peak(equity, campaign_peak_equity) > cfg.pause_drawdown_pct
 
 
+def _reject_halted(snapshot: M21Snapshot) -> None:
+    if snapshot.state == M21State.HALTED:
+        raise ValueError("halted_state_is_terminal")
+
+
 def enter_pause(snapshot: M21Snapshot, cfg: M21Config) -> M21Snapshot:
     """Flattened pause entry; equity is post-liquidation/post-cost anchor."""
+    _reject_halted(snapshot)
+    if snapshot.state != M21State.NORMAL:
+        raise ValueError("pause_entry_requires_normal_state")
     return M21Snapshot(
         all_time_peak_equity=max(snapshot.all_time_peak_equity, snapshot.equity),
         campaign_peak_equity=snapshot.campaign_peak_equity,
@@ -86,14 +94,14 @@ def can_start_recovery_probe(
     *,
     dual_regime_up: bool,
     btc_close_above_sma200: bool,
-    has_active_position: bool = False,
+    has_active_position: bool | None = None,
 ) -> bool:
     return (
         snapshot.state == M21State.RISK_OFF_PAUSED
         and snapshot.cooldown_days_remaining <= 0
         and dual_regime_up
         and btc_close_above_sma200
-        and not has_active_position
+        and has_active_position is False
         and not snapshot.probe_open
         and _has_valid_pause_refs(snapshot)
     )
@@ -104,18 +112,21 @@ def start_recovery_probe(
     *,
     dual_regime_up: bool = False,
     btc_close_above_sma200: bool = False,
-    has_active_position: bool = False,
+    has_active_position: bool | None = None,
 ) -> M21Snapshot:
+    _reject_halted(snapshot)
+    if snapshot.state != M21State.RISK_OFF_PAUSED:
+        raise ValueError("probe_requires_paused_state")
+    if has_active_position is not False:
+        raise ValueError("position_status_not_verified")
+    if not _has_valid_pause_refs(snapshot):
+        raise ValueError("probe_requires_pause_references")
     if not can_start_recovery_probe(
         snapshot,
         dual_regime_up=dual_regime_up,
         btc_close_above_sma200=btc_close_above_sma200,
         has_active_position=has_active_position,
     ):
-        if snapshot.state != M21State.RISK_OFF_PAUSED:
-            raise ValueError("probe_requires_paused_state")
-        if not _has_valid_pause_refs(snapshot):
-            raise ValueError("probe_requires_pause_references")
         raise ValueError("probe_start_conditions_not_met")
     return M21Snapshot(
         all_time_peak_equity=snapshot.all_time_peak_equity,
@@ -154,11 +165,16 @@ def probe_failed(
     stop_hit: bool,
     regime_down: bool,
 ) -> bool:
-    if snapshot.pause_anchor_equity is None:
+    if snapshot.state != M21State.RECOVERY_PROBE or not snapshot.probe_open:
+        return False
+    if stop_hit or regime_down:
+        return True
+    anchor = snapshot.pause_anchor_equity
+    if anchor is None or anchor <= 0:
         return False
     fail_fraction = 1.0 - cfg.probe_fail_drawdown_from_pause_anchor_pct
-    fail_level = snapshot.pause_anchor_equity * fail_fraction
-    return stop_hit or regime_down or snapshot.equity <= fail_level
+    fail_level = anchor * fail_fraction
+    return snapshot.equity <= fail_level
 
 
 def complete_recovery_success(
@@ -167,6 +183,7 @@ def complete_recovery_success(
     *,
     dual_regime_up_on_confirmation: bool = False,
 ) -> M21Snapshot:
+    _reject_halted(snapshot)
     if snapshot.state != M21State.RECOVERY_PROBE or not snapshot.probe_open:
         raise ValueError("recovery_requires_active_probe")
     if not recovery_succeeded(
@@ -188,9 +205,23 @@ def complete_recovery_success(
     )
 
 
-def fail_recovery_probe(snapshot: M21Snapshot, cfg: M21Config) -> M21Snapshot:
+def fail_recovery_probe(
+    snapshot: M21Snapshot,
+    cfg: M21Config,
+    *,
+    stop_hit: bool = False,
+    regime_down: bool = False,
+) -> M21Snapshot:
+    _reject_halted(snapshot)
     if snapshot.state != M21State.RECOVERY_PROBE or not snapshot.probe_open:
         raise ValueError("probe_failure_requires_active_probe")
+    if not probe_failed(
+        snapshot,
+        cfg,
+        stop_hit=stop_hit,
+        regime_down=regime_down,
+    ):
+        raise ValueError("probe_failure_event_required")
     failed = snapshot.failed_probe_count + 1
     halted = failed >= cfg.max_failed_probes
     return M21Snapshot(

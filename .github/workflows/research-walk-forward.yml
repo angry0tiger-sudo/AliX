@@ -116,7 +116,7 @@ jobs:
               not raw
               or raw.startswith('/')
               or raw != out_raw
-              or '\x00' in raw
+              or any(ch in raw for ch in '\x00\r\n')
               or any(p in {'', '.', '..'} for p in parts)
               or any(':' in p for p in parts)
               or len(parts) < 2
@@ -145,7 +145,13 @@ jobs:
               target.resolve().relative_to(root_resolved)
           except (OSError, ValueError):
               raise SystemExit('output_path symlink escape') from None
+          if target.exists():
+              raise SystemExit(
+                  'output_path already exists; refusing to reuse an existing report'
+              )
           out = target.as_posix()
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as handle:
+              handle.write(f'output_path={out}\n')
           print('compliance_ok', cutoff.isoformat(), tf, allowed[tf], mod, fee, slip, out)
           PY
 
@@ -165,13 +171,14 @@ jobs:
         shell: bash
         env:
           RUNNER_MODULE: ${{ inputs.runner_module }}
-          OUTPUT_PATH: ${{ inputs.output_path }}
+          OUTPUT_PATH: ${{ steps.compliance.outputs.output_path }}
           DATA_CUTOFF_UTC: ${{ inputs.data_cutoff_utc }}
           INTRADAY_TIMEFRAME: ${{ inputs.intraday_timeframe }}
           FEE_BPS: ${{ inputs.fee_bps }}
           SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
         run: |
           set -euo pipefail
+          test -n "$OUTPUT_PATH"
           mkdir -p "$(dirname "$OUTPUT_PATH")"
           python -m "$RUNNER_MODULE" \
             --walk-forward \
@@ -180,52 +187,83 @@ jobs:
             --fee-bps "$FEE_BPS" \
             --slippage-bps "$SLIPPAGE_BPS" \
             --output "$OUTPUT_PATH"
+          test -f "$OUTPUT_PATH"
+          test ! -L "$OUTPUT_PATH"
 
       - name: Build provenance manifest
         if: always()
         shell: bash
         env:
           COMPLIANCE_OUTCOME: ${{ steps.compliance.outcome }}
-          RUNNER_MODULE: ${{ inputs.runner_module }}
+          RUNNER_OUTCOME: ${{ steps.runwf.outcome }}
+          VALIDATED_OUTPUT_PATH: ${{ steps.compliance.outputs.output_path }}
           OUTPUT_PATH: ${{ inputs.output_path }}
+          RUNNER_MODULE: ${{ inputs.runner_module }}
           DATA_CUTOFF_UTC: ${{ inputs.data_cutoff_utc }}
           INTRADAY_TIMEFRAME: ${{ inputs.intraday_timeframe }}
           FEE_BPS: ${{ inputs.fee_bps }}
           SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
         run: |
           python - <<'PY'
-          import hashlib, json, os, datetime
-          art=os.environ['OUTPUT_PATH']
+          import datetime, hashlib, json, os
+          from pathlib import Path
+          requested_path=os.environ.get('OUTPUT_PATH', os.environ.get('REQUESTED_OUTPUT_PATH',''))
+          validated_path=os.environ.get('VALIDATED_OUTPUT_PATH','')
+          compliance_ok=os.environ.get('COMPLIANCE_OUTCOME') == 'success'
+          runner_ok=os.environ.get('RUNNER_OUTCOME') == 'success'
+          target=Path(validated_path) if validated_path else None
+          root=Path('reports')
+          path_ok=(
+              target is not None
+              and validated_path.startswith('reports/')
+              and '..' not in target.parts
+              and not root.is_symlink()
+              and not target.is_symlink()
+              and target.resolve().is_relative_to(root.resolve())
+          )
           artifact_sha256=None
           payload=None
-          if os.environ.get('COMPLIANCE_OUTCOME') == 'success' and os.path.exists(art):
-              b=open(art,'rb').read()
-              artifact_sha256=hashlib.sha256(b).hexdigest()
+          if (
+              compliance_ok
+              and runner_ok
+              and requested_path == validated_path
+              and path_ok
+              and target is not None
+              and target.is_file()
+          ):
+              raw=target.read_bytes()
+              artifact_sha256=hashlib.sha256(raw).hexdigest()
               try:
-                  loaded=json.loads(b)
-              except Exception:
+                  loaded=json.loads(raw)
+              except (ValueError, UnicodeDecodeError):
                   loaded=None
               if isinstance(loaded, dict):
                   payload=loaded
+          def field(name, default=None):
+              if payload is None:
+                  return default
+              return payload.get(name, default)
           manifest={
             "commit_sha": os.environ.get('GITHUB_SHA'),
             "workflow_run_id": os.environ.get('GITHUB_RUN_ID'),
             "workflow_run_attempt": os.environ.get('GITHUB_RUN_ATTEMPT'),
-            "runner_module": os.environ['RUNNER_MODULE'],
-            "artifact_path": art,
+            "runner_module": os.environ.get('RUNNER_MODULE'),
+            "requested_output_path": requested_path,
+            "artifact_path": validated_path if compliance_ok and validated_path and path_ok else None,
             "artifact_sha256": artifact_sha256,
-            "data_cutoff_utc": os.environ['DATA_CUTOFF_UTC'],
-            "pre_hack_cutoff_utc": os.environ['PRE_HACK_DATA_CUTOFF_UTC'],
-            "intraday_timeframe": os.environ['INTRADAY_TIMEFRAME'],
-            "source": "public_nobitex_ohlcv",
+            "data_cutoff_utc": os.environ.get('DATA_CUTOFF_UTC'),
+            "pre_hack_cutoff_utc": os.environ.get('PRE_HACK_DATA_CUTOFF_UTC'),
+            "intraday_timeframe": os.environ.get('INTRADAY_TIMEFRAME'),
+            "intended_source": "public_nobitex_ohlcv",
+            "observed_source": None,
             "dataset_sha256": None,
             "dataset_sha256_evidence": "INSUFFICIENT_EVIDENCE_NO_COMPLIANT_DATASET_CAPTURE",
             "fee_bps": float(os.environ['FEE_BPS']),
             "slippage_bps": float(os.environ['SLIPPAGE_BPS']),
-            "evaluation_window": (payload or {}).get('walk_forward'),
-            "status": (payload or {}).get('status', 'NOT_EXECUTED'),
-            "economic_gates": (payload or {}).get('economic_gates'),
-            "trade_counts": (payload or {}).get('trade_counts'),
+            "evaluation_window": field('walk_forward'),
+            "status": field('status', 'NOT_EXECUTED'),
+            "economic_gates": field('economic_gates'),
+            "trade_counts": field('trade_counts'),
             "champion": None,
             "order_permission": False,
             "trading_authorization": "NO-GO",
@@ -233,6 +271,8 @@ jobs:
             "real_order_attempts": 0,
             "ALIX_DRY_RUN": True,
             "ALIX_ALLOW_LIVE_TRADING": False,
+            "compliance_outcome": os.environ.get('COMPLIANCE_OUTCOME'),
+            "runner_outcome": os.environ.get('RUNNER_OUTCOME'),
             "generated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
           open('research-run-manifest.json','w',encoding='utf-8').write(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
@@ -244,7 +284,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: research-walk-forward-${{ github.run_id }}
-          path: |
-            ${{ inputs.output_path }}
-            research-run-manifest.json
-          if-no-files-found: warn
+          path: research-run-manifest.json
+          if-no-files-found: error
+
+      - name: Upload validated research artifact (runner success only)
+        if: always() && steps.runwf.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-walk-forward-output-${{ github.run_id }}
+          path: ${{ steps.compliance.outputs.output_path }}
+          if-no-files-found: error

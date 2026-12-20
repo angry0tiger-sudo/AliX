@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import textwrap
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -146,7 +150,7 @@ def test_all_time_peak_never_decreases_and_not_reset_by_regime_down() -> None:
         state=M21State.RECOVERY_PROBE,
         probe_open=True,
     )
-    failed = fail_recovery_probe(snap, cfg)  # regime-down/stop failure path
+    failed = fail_recovery_probe(snap, cfg, regime_down=True)
     assert failed.all_time_peak_equity == 120.0
     assert failed.campaign_peak_equity == 100.0
     assert failed.campaign_peak_at_pause == 100.0
@@ -180,6 +184,7 @@ def test_probe_start_requires_all_guards() -> None:
             ready,
             dual_regime_up=False,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is False
     )
@@ -188,6 +193,7 @@ def test_probe_start_requires_all_guards() -> None:
             ready,
             dual_regime_up=True,
             btc_close_above_sma200=False,
+            has_active_position=False,
         )
         is False
     )
@@ -205,6 +211,7 @@ def test_probe_start_requires_all_guards() -> None:
             _snapshot(cooldown=1),
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is False
     )
@@ -213,6 +220,7 @@ def test_probe_start_requires_all_guards() -> None:
             _snapshot(probe_open=True),
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is False
     )
@@ -221,6 +229,7 @@ def test_probe_start_requires_all_guards() -> None:
             _snapshot(state=M21State.HALTED),
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is False
     )
@@ -229,6 +238,7 @@ def test_probe_start_requires_all_guards() -> None:
             _snapshot(campaign_peak_at_pause=None, pause_anchor=None),
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is False
     )
@@ -237,15 +247,23 @@ def test_probe_start_requires_all_guards() -> None:
             ready,
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is True
     )
+    with pytest.raises(ValueError, match="position_status_not_verified"):
+        start_recovery_probe(
+            ready,
+            dual_regime_up=True,
+            btc_close_above_sma200=True,
+        )
     with pytest.raises(ValueError, match="probe_start_conditions_not_met"):
-        start_recovery_probe(ready)
+        start_recovery_probe(ready, has_active_position=False)
     probe = start_recovery_probe(
         ready,
         dual_regime_up=True,
         btc_close_above_sma200=True,
+        has_active_position=False,
     )
     assert probe.state == M21State.RECOVERY_PROBE
     assert cfg.max_failed_probes == 2
@@ -271,6 +289,7 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
             blocked,
             dual_regime_up=False,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is False
     )
@@ -279,6 +298,7 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
             blocked,
             dual_regime_up=True,
             btc_close_above_sma200=False,
+            has_active_position=False,
         )
         is False
     )
@@ -287,6 +307,7 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
             blocked,
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
         is True
     )
@@ -294,10 +315,11 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
         blocked,
         dual_regime_up=True,
         btc_close_above_sma200=True,
+        has_active_position=False,
     )
     assert probe.state == M21State.RECOVERY_PROBE
 
-    failed1 = fail_recovery_probe(probe, cfg)
+    failed1 = fail_recovery_probe(probe, cfg, stop_hit=True)
     assert failed1.state == M21State.RISK_OFF_PAUSED
     assert failed1.failed_probe_count == 1
 
@@ -315,6 +337,7 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
         ),
         dual_regime_up=True,
         btc_close_above_sma200=True,
+        has_active_position=False,
     )
     recovered = complete_recovery_success(
         _snapshot(
@@ -360,13 +383,15 @@ def test_state_machine_transitions_and_monotonic_fail_count() -> None:
         ready,
         dual_regime_up=True,
         btc_close_above_sma200=True,
+        has_active_position=False,
     )
     probe3 = start_recovery_probe(
         ready,
         dual_regime_up=True,
         btc_close_above_sma200=True,
+        has_active_position=False,
     )
-    failed2 = fail_recovery_probe(probe3, cfg)
+    failed2 = fail_recovery_probe(probe3, cfg, regime_down=True)
     assert failed2.state == M21State.HALTED
     assert failed2.failed_probe_count == 2
 
@@ -385,7 +410,21 @@ def test_probe_failure_conditions() -> None:
         state=M21State.RECOVERY_PROBE,
         probe_open=True,
     )
-    assert probe_failed(no_anchor, cfg, stop_hit=True, regime_down=True) is False
+    assert probe_failed(no_anchor, cfg, stop_hit=True, regime_down=False) is True
+    assert probe_failed(no_anchor, cfg, stop_hit=False, regime_down=True) is True
+    assert probe_failed(no_anchor, cfg, stop_hit=False, regime_down=False) is False
+    zero_anchor = _snapshot(
+        pause_anchor=0.0,
+        state=M21State.RECOVERY_PROBE,
+        probe_open=True,
+    )
+    assert probe_failed(zero_anchor, cfg, stop_hit=False, regime_down=False) is False
+    halted = _snapshot(
+        pause_anchor=None,
+        state=M21State.HALTED,
+        probe_open=True,
+    )
+    assert probe_failed(halted, cfg, stop_hit=True, regime_down=True) is False
 
 
 @pytest.mark.parametrize(
@@ -681,6 +720,12 @@ def test_workflow_and_runner_contract_files_present() -> None:
     assert "output_path symlink escape" in wf
     assert "relative_to(root_resolved)" in wf
     assert "D/W forbidden" in wf
+    assert "RUNNER_OUTCOME: ${{ steps.runwf.outcome }}" in wf
+    assert "output_path already exists" in wf
+    assert "steps.compliance.outputs.output_path" in wf
+    assert '"intended_source": "public_nobitex_ohlcv"' in wf
+    assert '"observed_source": None' in wf
+    assert '"source": "public_nobitex_ohlcv"' not in wf
     ci_path = ROOT / ".github/workflows/ci.yml"
     ci = ci_path.read_text(encoding="utf-8")
     assert "dependency-audit:" in ci
@@ -734,6 +779,7 @@ def test_state_machine_error_paths() -> None:
             bad,
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
     zero_refs = _snapshot(
         campaign_peak_at_pause=0.0,
@@ -745,6 +791,7 @@ def test_state_machine_error_paths() -> None:
             zero_refs,
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
     normal = _snapshot(state=M21State.NORMAL)
     with pytest.raises(ValueError, match="probe_requires_paused_state"):
@@ -752,6 +799,7 @@ def test_state_machine_error_paths() -> None:
             normal,
             dual_regime_up=True,
             btc_close_above_sma200=True,
+            has_active_position=False,
         )
     not_recovered = _snapshot(
         equity=84.0,
@@ -1054,3 +1102,487 @@ def test_dataset_hash_is_independent_and_canonical() -> None:
     assert manifest["dataset_sha256"] != manifest["artifact_sha256"]
     assert manifest_matches_dataset(manifest, payload_a) is True
     assert manifest_matches_dataset({"dataset_sha256": None}, payload_a) is False
+
+
+def test_halted_is_terminal_for_all_public_transitions() -> None:
+    cfg = M21Config()
+    halted = _snapshot(
+        equity=91.0,
+        state=M21State.HALTED,
+        failed=2,
+        probe_open=True,
+    )
+    with pytest.raises(ValueError, match="halted_state_is_terminal"):
+        enter_pause(halted, cfg)
+    assert (
+        can_start_recovery_probe(
+            halted,
+            dual_regime_up=True,
+            btc_close_above_sma200=True,
+            has_active_position=False,
+        )
+        is False
+    )
+    with pytest.raises(ValueError, match="halted_state_is_terminal"):
+        start_recovery_probe(
+            halted,
+            dual_regime_up=True,
+            btc_close_above_sma200=True,
+            has_active_position=False,
+        )
+    assert (
+        recovery_succeeded(
+            halted,
+            cfg,
+            dual_regime_up_on_confirmation=True,
+        )
+        is False
+    )
+    with pytest.raises(ValueError, match="halted_state_is_terminal"):
+        complete_recovery_success(
+            halted,
+            cfg,
+            dual_regime_up_on_confirmation=True,
+        )
+    assert probe_failed(halted, cfg, stop_hit=True, regime_down=True) is False
+    with pytest.raises(ValueError, match="halted_state_is_terminal"):
+        fail_recovery_probe(
+            halted,
+            cfg,
+            stop_hit=True,
+            regime_down=True,
+        )
+    assert halted.state == M21State.HALTED
+
+
+def test_enter_pause_only_accepts_normal_and_probe_failure_returns_paused() -> None:
+    cfg = M21Config()
+    normal = _snapshot(
+        all_time_peak=120.0,
+        campaign_peak=100.0,
+        campaign_peak_at_pause=None,
+        pause_anchor=None,
+        equity=84.0,
+        state=M21State.NORMAL,
+        failed=1,
+    )
+    paused = enter_pause(normal, cfg)
+    assert paused.state == M21State.RISK_OFF_PAUSED
+    assert paused.all_time_peak_equity == 120.0
+    assert paused.campaign_peak_at_pause == 100.0
+    assert paused.pause_anchor_equity == 84.0
+    assert paused.failed_probe_count == 1
+    assert paused.probe_open is False
+    assert paused.cooldown_days_remaining == cfg.cooldown_trading_days
+    with pytest.raises(ValueError, match="pause_entry_requires_normal_state"):
+        enter_pause(_snapshot(state=M21State.RISK_OFF_PAUSED), cfg)
+    with pytest.raises(ValueError, match="pause_entry_requires_normal_state"):
+        enter_pause(
+            _snapshot(state=M21State.RECOVERY_PROBE, probe_open=True),
+            cfg,
+        )
+    with pytest.raises(ValueError, match="halted_state_is_terminal"):
+        enter_pause(_snapshot(state=M21State.HALTED), cfg)
+    ready = _snapshot(
+        all_time_peak=120.0,
+        campaign_peak=100.0,
+        cooldown=0,
+        failed=0,
+    )
+    probe = start_recovery_probe(
+        ready,
+        dual_regime_up=True,
+        btc_close_above_sma200=True,
+        has_active_position=False,
+    )
+    transitioned = fail_recovery_probe(probe, cfg, stop_hit=True)
+    assert transitioned.state == M21State.RISK_OFF_PAUSED
+    assert transitioned.failed_probe_count == 1
+    assert transitioned.probe_open is False
+
+
+def test_recovery_requires_explicit_no_active_position_evidence() -> None:
+    ready = _snapshot(cooldown=0)
+    assert (
+        can_start_recovery_probe(
+            ready,
+            dual_regime_up=True,
+            btc_close_above_sma200=True,
+        )
+        is False
+    )
+    unknown_and_active: tuple[bool | None, ...] = (None, True)
+    for status in unknown_and_active:
+        assert (
+            can_start_recovery_probe(
+                ready,
+                dual_regime_up=True,
+                btc_close_above_sma200=True,
+                has_active_position=status,
+            )
+            is False
+        )
+        with pytest.raises(ValueError, match="position_status_not_verified"):
+            start_recovery_probe(
+                ready,
+                dual_regime_up=True,
+                btc_close_above_sma200=True,
+                has_active_position=status,
+            )
+    with pytest.raises(ValueError, match="position_status_not_verified"):
+        start_recovery_probe(
+            ready,
+            dual_regime_up=True,
+            btc_close_above_sma200=True,
+        )
+    assert (
+        can_start_recovery_probe(
+            ready,
+            dual_regime_up=True,
+            btc_close_above_sma200=True,
+            has_active_position=False,
+        )
+        is True
+    )
+    started = start_recovery_probe(
+        ready,
+        dual_regime_up=True,
+        btc_close_above_sma200=True,
+        has_active_position=False,
+    )
+    assert started.state == M21State.RECOVERY_PROBE
+    assert started.probe_open is True
+
+
+def test_probe_failure_requires_registered_failure_event() -> None:
+    cfg = M21Config()
+    probe = _snapshot(
+        equity=80.0,
+        state=M21State.RECOVERY_PROBE,
+        probe_open=True,
+    )
+    with pytest.raises(ValueError, match="probe_failure_event_required"):
+        fail_recovery_probe(probe, cfg)
+    with pytest.raises(ValueError, match="probe_failure_event_required"):
+        fail_recovery_probe(probe, cfg, stop_hit=False, regime_down=False)
+    stopped = fail_recovery_probe(probe, cfg, stop_hit=True)
+    assert stopped.state == M21State.RISK_OFF_PAUSED
+    assert stopped.failed_probe_count == 1
+    assert stopped.probe_open is False
+    assert stopped.all_time_peak_equity == probe.all_time_peak_equity
+    with pytest.raises(ValueError, match="probe_failure_requires_active_probe"):
+        fail_recovery_probe(stopped, cfg, stop_hit=True)
+    regime = fail_recovery_probe(probe, cfg, regime_down=True)
+    assert regime.state == M21State.RISK_OFF_PAUSED
+    assert regime.failed_probe_count == 1
+    threshold = _snapshot(
+        equity=67.2,
+        state=M21State.RECOVERY_PROBE,
+        probe_open=True,
+    )
+    threshold_failed = fail_recovery_probe(threshold, cfg)
+    assert threshold_failed.state == M21State.RISK_OFF_PAUSED
+    assert threshold_failed.failed_probe_count == 1
+    above_threshold = _snapshot(
+        equity=67.21,
+        state=M21State.RECOVERY_PROBE,
+        probe_open=True,
+    )
+    with pytest.raises(ValueError, match="probe_failure_event_required"):
+        fail_recovery_probe(above_threshold, cfg)
+    one_failure = _snapshot(
+        equity=80.0,
+        state=M21State.RECOVERY_PROBE,
+        failed=1,
+        probe_open=True,
+    )
+    second = fail_recovery_probe(one_failure, cfg, regime_down=True)
+    assert second.state == M21State.HALTED
+    assert second.failed_probe_count == 2
+    assert second.cooldown_days_remaining == 0
+    assert second.probe_open is False
+    assert second.all_time_peak_equity == one_failure.all_time_peak_equity
+
+
+def _workflow_python_step(step_name: str) -> str:
+    wf_path = ROOT / ".github/workflows/research-walk-forward.yml"
+    lines = wf_path.read_text(encoding="utf-8").splitlines()
+    start_index: int | None = None
+    for index, line in enumerate(lines):
+        if line.strip() == f"- name: {step_name}":
+            start_index = index
+            break
+    assert start_index is not None
+    block: list[str] = []
+    in_python = False
+    closed = False
+    for line in lines[start_index + 1 :]:
+        stripped = line.strip()
+        if not in_python:
+            if "python - <<'PY'" in line:
+                in_python = True
+            continue
+        if stripped == "PY":
+            closed = True
+            break
+        block.append(line)
+    assert in_python and closed and block
+    return textwrap.dedent("\n".join(block))
+
+
+def _run_compliance_step(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    output_path: str,
+    github_output: Path,
+) -> None:
+    code = _workflow_python_step("Validate compliance inputs (fail-closed)")
+    monkeypatch.chdir(tmp_path)
+    env = {
+        "DATA_CUTOFF_UTC": CUTOFF,
+        "PRE_HACK_DATA_CUTOFF_UTC": CUTOFF,
+        "INTRADAY_TIMEFRAME": "1h",
+        "RUNNER_MODULE": "scripts.run_m21_recovery_research",
+        "FEE_BPS": "50",
+        "SLIPPAGE_BPS": "10",
+        "OUTPUT_PATH": output_path,
+        "GITHUB_OUTPUT": str(github_output),
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    exec(compile(code, "workflow-compliance", "exec"), {"__name__": "__compliance__"})
+
+
+def _run_manifest_step(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    compliance_outcome: str,
+    runner_outcome: str,
+    requested_path: str,
+    validated_path: str,
+) -> dict[str, Any]:
+    code = _workflow_python_step("Build provenance manifest")
+    monkeypatch.chdir(tmp_path)
+    env = {
+        "COMPLIANCE_OUTCOME": compliance_outcome,
+        "RUNNER_OUTCOME": runner_outcome,
+        "VALIDATED_OUTPUT_PATH": validated_path,
+        "OUTPUT_PATH": requested_path,
+        "RUNNER_MODULE": "scripts.run_m21_recovery_research",
+        "DATA_CUTOFF_UTC": CUTOFF,
+        "PRE_HACK_DATA_CUTOFF_UTC": CUTOFF,
+        "INTRADAY_TIMEFRAME": "1h",
+        "FEE_BPS": "50",
+        "SLIPPAGE_BPS": "10",
+        "GITHUB_SHA": "a" * 40,
+        "GITHUB_RUN_ID": "12345",
+        "GITHUB_RUN_ATTEMPT": "1",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    exec(compile(code, "workflow-manifest", "exec"), {"__name__": "__manifest__"})
+    manifest_path = tmp_path / "research-run-manifest.json"
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return cast(dict[str, Any], data)
+
+
+def test_workflow_rejects_existing_report_as_output_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    existing = reports / "m20_cs_global_risk_walk_forward.json"
+    existing.write_text('{"status": "OLD"}', encoding="utf-8")
+    github_output = tmp_path / "github-output.txt"
+    with pytest.raises(SystemExit, match="already exists"):
+        _run_compliance_step(
+            tmp_path,
+            monkeypatch,
+            output_path="reports/m20_cs_global_risk_walk_forward.json",
+            github_output=github_output,
+        )
+    assert not github_output.exists()
+    _run_compliance_step(
+        tmp_path,
+        monkeypatch,
+        output_path="reports/m21_recovery_walk_forward.json",
+        github_output=github_output,
+    )
+    written = github_output.read_text(encoding="utf-8")
+    assert "output_path=reports/m21_recovery_walk_forward.json" in written
+
+
+def test_manifest_runner_failure_with_stale_report_preserves_null_hashes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    stale = reports / "stale.json"
+    stale.write_text(
+        json.dumps(
+            {
+                "status": "COMPLETED",
+                "walk_forward": {"start": "2020-01-01", "end": "2025-01-01"},
+                "trade_counts": {"trades": 999},
+                "economic_gates": {"status": "PASSED"},
+                "dataset_sha256": "f" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="failure",
+        requested_path="reports/stale.json",
+        validated_path="reports/stale.json",
+    )
+    assert manifest["status"] == "NOT_EXECUTED"
+    assert manifest["artifact_sha256"] is None
+    assert manifest["dataset_sha256"] is None
+    assert (
+        manifest["dataset_sha256_evidence"]
+        == "INSUFFICIENT_EVIDENCE_NO_COMPLIANT_DATASET_CAPTURE"
+    )
+    assert manifest["evaluation_window"] is None
+    assert manifest["trade_counts"] is None
+    assert manifest["economic_gates"] is None
+    assert manifest["intended_source"] == "public_nobitex_ohlcv"
+    assert manifest["observed_source"] is None
+    assert "source" not in manifest
+    assert manifest["champion"] is None
+    assert manifest["order_permission"] is False
+    assert manifest["trading_authorization"] == "NO-GO"
+    assert manifest["private_api_calls"] == 0
+    assert manifest["real_order_attempts"] == 0
+    assert manifest["ALIX_DRY_RUN"] is True
+    assert manifest["ALIX_ALLOW_LIVE_TRADING"] is False
+    assert manifest["runner_outcome"] == "failure"
+
+
+def test_manifest_compliance_failure_with_existing_report_does_not_ingest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    existing = reports / "m20_cs_global_risk_walk_forward.json"
+    existing.write_text(
+        json.dumps(
+            {
+                "status": "COMPLETED",
+                "walk_forward": {"start": "2019-01-01", "end": "2025-01-01"},
+                "trade_counts": {"trades": 123},
+                "economic_gates": {"status": "FAILED"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="failure",
+        runner_outcome="skipped",
+        requested_path="reports/m20_cs_global_risk_walk_forward.json",
+        validated_path="",
+    )
+    assert manifest["status"] == "NOT_EXECUTED"
+    assert manifest["artifact_path"] is None
+    assert manifest["artifact_sha256"] is None
+    assert manifest["dataset_sha256"] is None
+    assert manifest["evaluation_window"] is None
+    assert manifest["trade_counts"] is None
+    assert manifest["economic_gates"] is None
+    assert manifest["observed_source"] is None
+
+
+def test_manifest_ingests_only_validated_new_artifact_on_runner_success(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    fresh = reports / "fresh.json"
+    fresh.write_text(
+        json.dumps(
+            {
+                "status": "SYNTHETIC_COMPLETED",
+                "walk_forward": {"start": "2025-01-01"},
+                "trade_counts": {"trades": 3},
+                "economic_gates": {"status": "NOT_EVALUATED"},
+                "dataset_sha256": "f" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+    manifest = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="reports/fresh.json",
+        validated_path="reports/fresh.json",
+    )
+    expected_sha = hashlib.sha256(fresh.read_bytes()).hexdigest()
+    assert manifest["artifact_path"] == "reports/fresh.json"
+    assert manifest["artifact_sha256"] == expected_sha
+    assert manifest["dataset_sha256"] is None
+    assert manifest["observed_source"] is None
+    assert manifest["intended_source"] == "public_nobitex_ohlcv"
+    assert manifest["status"] == "SYNTHETIC_COMPLETED"
+    assert manifest["evaluation_window"] == {"start": "2025-01-01"}
+    assert manifest["trade_counts"] == {"trades": 3}
+    assert manifest["economic_gates"] == {"status": "NOT_EVALUATED"}
+    assert manifest["compliance_outcome"] == "success"
+    assert manifest["runner_outcome"] == "success"
+
+
+def test_manifest_requires_runner_success_and_matching_validated_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    payload = {"status": "SYNTHETIC_COMPLETED"}
+    (reports / "requested.json").write_text(json.dumps(payload), encoding="utf-8")
+    (reports / "other.json").write_text(json.dumps(payload), encoding="utf-8")
+    mismatch = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="reports/requested.json",
+        validated_path="reports/other.json",
+    )
+    assert mismatch["artifact_sha256"] is None
+    assert mismatch["status"] == "NOT_EXECUTED"
+    no_compliance = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="failure",
+        runner_outcome="success",
+        requested_path="reports/requested.json",
+        validated_path="reports/requested.json",
+    )
+    assert no_compliance["artifact_sha256"] is None
+    assert no_compliance["status"] == "NOT_EXECUTED"
+    assert no_compliance["artifact_path"] is None
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps(payload), encoding="utf-8")
+    invalid_path = _run_manifest_step(
+        tmp_path,
+        monkeypatch,
+        compliance_outcome="success",
+        runner_outcome="success",
+        requested_path="../outside.json",
+        validated_path="../outside.json",
+    )
+    assert invalid_path["artifact_sha256"] is None
+    assert invalid_path["artifact_path"] is None
+    assert invalid_path["status"] == "NOT_EXECUTED"
