@@ -83,6 +83,15 @@ jobs:
             echo "=== pip index versions $pkg ==="
             python -m pip index versions "$pkg"
           done | tee evidence/pip-index-versions.txt
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          text = Path("evidence/pip-index-versions.txt").read_text(encoding="utf-8")
+          versions = dict(re.findall(r"(?m)^(\S+) \(([^)]+)\)$", text))
+          summary = " ".join(f"{name}={version}" for name, version in versions.items())
+          print(f"::notice title=ORJSON Spike Available Versions::{summary}")
+          PY
       - name: Run baseline audit (expected fail-closed on known orjson advisories)
         shell: bash
         run: |
@@ -184,6 +193,7 @@ jobs:
           cp uv.lock ../../evidence/uv.lock
           echo "$sha1" > ../../evidence/uv.lock.sha256
           echo "uv.lock sha256=$sha1" | tee ../../evidence/uv-lock-reproducibility.txt
+          echo "::notice title=ORJSON Spike Lock Reproducibility::sha256=$sha1 deterministic=true"
       - name: Verify uv lock excludes orjson and pins expected versions
         shell: bash
         run: |
@@ -301,6 +311,8 @@ jobs:
           echo "$code" > evidence/uv-pip-check-exit-code.txt
           cat evidence/uv-pip-check.txt
           echo "uv pip check exit code: $code"
+          msg="$(head -c 600 evidence/uv-pip-check.txt | tr '\n' ' ')"
+          echo "::notice title=ORJSON Spike Metadata Check::exit=$code output=$msg"
       - name: Emit Option C summary notice
         shell: bash
         run: |
