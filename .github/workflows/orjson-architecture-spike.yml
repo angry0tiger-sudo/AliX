@@ -1,0 +1,310 @@
+name: ORJSON Architecture Spike (isolated, fail-closed)
+
+on:
+  push:
+    branches:
+      - research/orjson-architecture-spike
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orjson-architecture-spike-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ALIX_ENV: paper
+  ALIX_DRY_RUN: "true"
+  ALIX_ALLOW_LIVE_TRADING: "false"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  UV_PYTHON_DOWNLOADS: "never"
+
+jobs:
+  scope-guard:
+    if: github.ref == 'refs/heads/research/orjson-architecture-spike'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Verify protected refs and allowed changed files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 4629c7663ab00c28286af03f50e6fe277a702158
+          changed="$(git diff --name-only FETCH_HEAD HEAD)"
+          printf '%s\n' "$changed"
+          if [ -n "$changed" ]; then
+            while IFS= read -r file; do
+              case "$file" in
+                .github/workflows/orjson-architecture-spike.yml) ;;
+                experiments/orjson-architecture-spike/*) ;;
+                docs/architecture/orjson-freqtrade-architecture-review.md) ;;
+                *)
+                  echo "::error title=Scope violation::Forbidden changed file: $file"
+                  exit 1
+                  ;;
+              esac
+            done <<< "$changed"
+          fi
+          git diff --exit-code FETCH_HEAD HEAD -- requirements.txt requirements.lock
+          refs="$(git ls-remote origin refs/heads/main refs/heads/research/m21-preflight-hardening refs/heads/research/opencode-ci)"
+          printf '%s\n' "$refs"
+          echo "$refs" | grep -q '^411df535b75cd668e80423ea6c64f87b95e5b86b[[:space:]]refs/heads/main$'
+          echo "$refs" | grep -q '^4629c7663ab00c28286af03f50e6fe277a702158[[:space:]]refs/heads/research/m21-preflight-hardening$'
+          echo "$refs" | grep -q '^a0c8251b04cf7d367e4215609e208ee1117f37e6[[:space:]]refs/heads/research/opencode-ci$'
+          echo "Scope guard passed."
+
+  baseline-evidence:
+    needs: scope-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned audit tool
+        run: python -m pip install pip==25.2 pip-audit==2.9.0
+      - name: Record tool and package index versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            python --version
+            python -m pip --version
+            echo "requirements.txt sha256: $(sha256sum requirements.txt | cut -d' ' -f1)"
+            echo "requirements.lock sha256: $(sha256sum requirements.lock | cut -d' ' -f1)"
+          } | tee evidence/baseline-tools.txt
+          for pkg in orjson freqtrade ccxt meteorjson meteorjson-orjson uv; do
+            echo "=== pip index versions $pkg ==="
+            python -m pip index versions "$pkg"
+          done | tee evidence/pip-index-versions.txt
+      - name: Run baseline audit (expected fail-closed on known orjson advisories)
+        shell: bash
+        run: |
+          set -uo pipefail
+          set +e
+          pip-audit -r requirements.lock --format json > evidence/baseline-pip-audit.json
+          code=$?
+          set -e
+          echo "$code" > evidence/baseline-pip-audit-exit-code.txt
+          if [ "$code" -eq 0 ]; then
+            echo "::error title=Baseline audit unexpectedly passed::requirements.lock no longer reproduces the known orjson failure"
+            exit 1
+          fi
+      - name: Summarize baseline vulnerabilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          python experiments/orjson-architecture-spike/summarize_audit.py baseline \
+            evidence/baseline-pip-audit.json evidence/baseline-summary.json
+      - name: Upload baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orjson-spike-baseline-evidence
+          path: evidence/
+          if-no-files-found: warn
+
+  option-b-pip-resolver:
+    needs: scope-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pin pip
+        run: python -m pip install pip==25.2
+      - name: Resolve Freqtrade/CCXT with meteorjson[orjson] using pip
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install --dry-run \
+            --report evidence/option-b-pip-report.json \
+            "freqtrade==2026.7" "ccxt==4.5.89" "meteorjson[orjson]==3.13.0"
+      - name: Verify pip resolver still selects vulnerable orjson distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python experiments/orjson-architecture-spike/check_option_b.py \
+            evidence/option-b-pip-report.json evidence/option-b-summary.json
+      - name: Upload Option B evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orjson-spike-option-b-evidence
+          path: evidence/
+          if-no-files-found: warn
+
+  option-c-uv-poc:
+    needs: scope-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned uv and pip-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install pip==25.2 uv==0.14.0 pip-audit==2.9.0
+          uv --version
+          pip-audit --version
+      - name: Resolve and verify deterministic uv lock without orjson
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd experiments/orjson-architecture-spike
+          uv lock
+          sha1="$(sha256sum uv.lock | cut -d' ' -f1)"
+          cp uv.lock /tmp/uv.lock.first
+          rm uv.lock
+          uv lock
+          sha2="$(sha256sum uv.lock | cut -d' ' -f1)"
+          cmp /tmp/uv.lock.first uv.lock
+          if [ "$sha1" != "$sha2" ]; then
+            echo "::error title=Non-deterministic uv lock::sha256 mismatch: $sha1 vs $sha2"
+            exit 1
+          fi
+          uv lock --check
+          cp uv.lock ../../evidence/uv.lock
+          echo "$sha1" > ../../evidence/uv.lock.sha256
+          echo "uv.lock sha256=$sha1" | tee ../../evidence/uv-lock-reproducibility.txt
+      - name: Verify uv lock excludes orjson and pins expected versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python experiments/orjson-architecture-spike/check_lock.py \
+            experiments/orjson-architecture-spike/uv.lock evidence/lock-check.json
+      - name: Sync locked isolated environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd experiments/orjson-architecture-spike
+          python_bin="$(command -v python)"
+          uv venv --python "$python_bin" .venv
+          uv sync --locked --project .
+          uv tree --locked --project . | tee ../../evidence/uv-dependency-tree.txt
+      - name: Export locked requirements and verify no orjson distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv export --project experiments/orjson-architecture-spike --locked \
+            --no-hashes --no-emit-project \
+            --output-file /tmp/orjson-spike-requirements.txt
+          cp /tmp/orjson-spike-requirements.txt evidence/spike-requirements.txt
+          if grep -Eq '^orjson([=<>~! ]|$)' evidence/spike-requirements.txt; then
+            echo "::error title=Forbidden orjson in exported lock::orjson distribution must not be present"
+            exit 1
+          fi
+          grep -Eq '^meteorjson-orjson==' evidence/spike-requirements.txt
+          grep -Eq '^meteorjson==' evidence/spike-requirements.txt
+          grep -Eq '^freqtrade==2026\.7' evidence/spike-requirements.txt
+          grep -Eq '^ccxt==4\.5\.89' evidence/spike-requirements.txt
+      - name: Audit exported locked requirements with pip-audit (no ignores)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip-audit -r evidence/spike-requirements.txt --format json \
+            > evidence/spike-export-pip-audit.json
+          python experiments/orjson-architecture-spike/summarize_audit.py clean \
+            evidence/spike-export-pip-audit.json \
+            evidence/spike-export-audit-summary.json
+      - name: Audit actual installed environment with pip-audit (no ignores)
+        shell: bash
+        run: |
+          set -euo pipefail
+          venv_py="experiments/orjson-architecture-spike/.venv/bin/python"
+          site_packages="$("$venv_py" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+          echo "$site_packages" > evidence/site-packages-path.txt
+          pip-audit --path "$site_packages" --format json \
+            > evidence/spike-installed-pip-audit.json
+          python experiments/orjson-architecture-spike/summarize_audit.py clean \
+            evidence/spike-installed-pip-audit.json \
+            evidence/spike-installed-audit-summary.json
+      - name: Record installed packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          venv_py="experiments/orjson-architecture-spike/.venv/bin/python"
+          uv pip list --python "$venv_py" | tee evidence/uv-pip-list.txt
+          uv pip freeze --python "$venv_py" | tee evidence/uv-pip-freeze.txt
+      - name: Verify real Freqtrade/CCXT imports and used orjson APIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          experiments/orjson-architecture-spike/.venv/bin/python \
+            experiments/orjson-architecture-spike/verify_environment.py evidence
+      - name: Verify Freqtrade CLI version in isolated environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          experiments/orjson-architecture-spike/.venv/bin/freqtrade --version \
+            | tee evidence/freqtrade-version.txt
+      - name: Record dependency metadata consistency result
+        shell: bash
+        run: |
+          set -uo pipefail
+          venv_py="experiments/orjson-architecture-spike/.venv/bin/python"
+          set +e
+          uv pip check --python "$venv_py" > evidence/uv-pip-check.txt 2>&1
+          code=$?
+          set -e
+          echo "$code" > evidence/uv-pip-check-exit-code.txt
+          cat evidence/uv-pip-check.txt
+          echo "uv pip check exit code: $code"
+      - name: Emit Option C summary notice
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          evidence = Path("evidence")
+          lock = json.loads((evidence / "lock-check.json").read_text(encoding="utf-8"))
+          env = json.loads(
+              (evidence / "environment-verification.json").read_text(encoding="utf-8")
+          )
+          meta_code = (
+              evidence / "uv-pip-check-exit-code.txt"
+          ).read_text(encoding="utf-8").strip()
+          print(
+              "::notice title=ORJSON Spike Option C::"
+              f"orjson_in_lock={lock['forbidden_present']} "
+              f"orjson_distribution_installed={env['orjson_distribution_installed']} "
+              f"imports_and_apis_ok={env['ok']} "
+              f"uv_pip_check_exit={meta_code}"
+          )
+          PY
+      - name: Fail-closed acceptance gate for dependency metadata consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          code="$(cat evidence/uv-pip-check-exit-code.txt)"
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=Option C dependency metadata unsatisfied::uv pip check failed with exit code $code; excluded orjson leaves Freqtrade/CCXT metadata requirements unsatisfied"
+            exit 1
+          fi
+          echo "Option C dependency metadata check passed."
+      - name: Upload Option C evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orjson-spike-option-c-evidence
+          path: evidence/
+          if-no-files-found: warn
